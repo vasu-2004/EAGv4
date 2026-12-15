@@ -1,0 +1,22 @@
+{
+  "browser": "151.0.7922.34",
+  "checks": [
+    "Unpacked Manifest V3 extension loaded in real Chromium; empty state rendered",
+    "Real loopback bridge health/auth connection from extension origin",
+    "Manual card saved and persisted after reload",
+    "Library search filters cards",
+    "Study reveal, Again requeue, Got it scheduling and persisted review count",
+    "Dark theme persists across reload",
+    "MOCK model: delta rendering, schema-validated preview, explicit save of two AI cards",
+    "JSON and Markdown downloads; duplicate-safe JSON reimport",
+    "Invalid import rejected atomically without changing saved cards",
+    "Confirmed deletion persists",
+    "MOCK model: retry explanation and failed validation cannot be saved",
+    "Truncated stream rejected",
+    "Short passage rejected before network call",
+    "Context-menu capture handoff consumed from chrome.storage.session (menu click itself not automated)",
+    "No browser page JavaScript errors"
+  ],
+  "page_errors": [],
+  "model_responses": "mocked; not live model evidence"
+}

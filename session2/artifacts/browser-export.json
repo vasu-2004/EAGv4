@@ -1,0 +1,52 @@
+{
+  "version": 2,
+  "cards": [
+    {
+      "question": "What do mitochondria produce?",
+      "answer": "ATP, through cellular respiration.",
+      "evidence": "Mitochondria produce ATP through cellular respiration.",
+      "subject": "Biology",
+      "tags": [
+        "ATP",
+        "cells"
+      ],
+      "url": "",
+      "title": "Pasted passage",
+      "id": "358ccbbd-a4ff-4c63-9e57-9f3f65229968",
+      "createdAt": 1797299313815,
+      "due": 0,
+      "level": 0,
+      "reviews": 0
+    },
+    {
+      "question": "What does ATP supply?",
+      "answer": "Energy for cellular processes.",
+      "evidence": "ATP supplies energy for cellular processes.",
+      "subject": "Biology",
+      "tags": [
+        "ATP"
+      ],
+      "url": "",
+      "title": "Pasted passage",
+      "id": "1df52e58-4152-4aff-ae57-c3e408ee9062",
+      "createdAt": 1797299313815,
+      "due": 0,
+      "level": 0,
+      "reviews": 0
+    },
+    {
+      "answer": "ATP supplies energy for cellular processes.",
+      "createdAt": 1797299312801,
+      "due": 1797385713401,
+      "evidence": "",
+      "id": "808bab6f-fc52-49c6-8ff1-54dcdc4c40af",
+      "level": 1,
+      "question": "What supplies energy to cells?",
+      "reviews": 2,
+      "subject": "General",
+      "tags": [],
+      "title": "Pasted passage",
+      "url": ""
+    }
+  ]
+}

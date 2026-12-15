@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Recall — AI study companion",
+  "version": "2.0.0",
+  "description": "Turn web highlights into grounded flashcards with streaming Gemini and validated JSON.",
+  "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_popup": "popup.html", "default_title": "Recall — capture and study"},
+  "icons": {"16": "16.png", "48": "48.png", "128": "128.png"},
+  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'self'; connect-src http://127.0.0.1:8765"}
+}

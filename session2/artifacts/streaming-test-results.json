@@ -1,0 +1,10 @@
+{
+  "transport": "real HTTP with delayed fixture deltas",
+  "checks": [
+    "Partial JSON visibly rendered before completion",
+    "Save remains unavailable while streaming",
+    "Complete response validated",
+    "Cancellation prevents save"
+  ],
+  "live_model": false
+}

@@ -1,0 +1,85 @@
+{
+  "browser": "151.0.7922.34",
+  "model_responses": "LIVE Vertex AI; no mocks",
+  "records": [
+    {
+      "model": "gemini-2.5-flash",
+      "validated": true,
+      "preview_cards": 2,
+      "intermediate_stream_visible": true,
+      "ui_metrics": "8.60s \u00b7 356 tokens \u00b7 ~$0.000454",
+      "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"What do mitochondria produce through cellular respiration?\",\n      \"answer\": \"Mitochondria produce ATP through cellular respiration.\",\n      \"evidence\": \"Mitochondria produce ATP through cellular respiration.\",\n      \"subject\": \"Biology\",\n      \"tags\": [\"Mitochondria\", \"ATP\", \"Cellular Respiration\"]\n    },\n    {\n      \"question\": \"What does ATP supply energy for?\",\n      \"answer\": \"ATP supplies energy for cellular processes.\",\n      \"evidence\": \"ATP supplies energy for cellular processes.\",\n      \"subject\": \"Biology\",\n      \"tags\": [\"ATP\", \"Energy\", \"Cellular Processes\"]\n    }\n  ]\n}",
+      "observations": [
+        {
+          "length": 36,
+          "phase": "Streaming \u00b7 attempt 1/2",
+          "time": 10140.700000017881
+        },
+        {
+          "length": 119,
+          "phase": "Streaming \u00b7 attempt 1/2",
+          "time": 10186.300000011921
+        },
+        {
+          "length": 296,
+          "phase": "Streaming \u00b7 attempt 1/2",
+          "time": 10294.90000000596
+        },
+        {
+          "length": 437,
+          "phase": "Streaming \u00b7 attempt 1/2",
+          "time": 10445.90000000596
+        },
+        {
+          "length": 629,
+          "phase": "Streaming \u00b7 attempt 1/2",
+          "time": 10603.90000000596
+        }
+      ],
+      "saved_deck_size": 2
+    },
+    {
+      "model": "gemini-2.5-flash-lite",
+      "validated": true,
+      "preview_cards": 2,
+      "intermediate_stream_visible": true,
+      "ui_metrics": "1.32s \u00b7 357 tokens \u00b7 ~$0.000083",
+      "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"What is the primary function of mitochondria?\",\n      \"answer\": \"Mitochondria produce ATP through cellular respiration.\",\n      \"evidence\": \"Mitochondria produce ATP through cellular respiration.\",\n      \"subject\": \"Cell Biology\",\n      \"tags\": [\"mitochondria\", \"ATP\", \"cellular respiration\"]\n    },\n    {\n      \"question\": \"What is the role of ATP in cells?\",\n      \"answer\": \"ATP supplies energy for cellular processes.\",\n      \"evidence\": \"ATP supplies energy for cellular processes.\",\n      \"subject\": \"Cell Biology\",\n      \"tags\": [\"ATP\", \"energy\", \"cellular processes\"]\n    }\n  ]\n}",
+      "observations": [
+        {
+          "length": 0,
+          "phase": "Connecting\u2026",
+          "time": 11433.800000011921
+        },
+        {
+          "length": 103,
+          "phase": "Streaming \u00b7 attempt 1/2",
+          "time": 12757
+        },
+        {
+          "length": 268,
+          "phase": "Streaming \u00b7 attempt 1/2",
+          "time": 12758.800000011921
+        },
+        {
+          "length": 381,
+          "phase": "Streaming \u00b7 attempt 1/2",
+          "time": 12760
+        },
+        {
+          "length": 595,
+          "phase": "Streaming \u00b7 attempt 1/2",
+          "time": 12760.90000000596
+        },
+        {
+          "length": 627,
+          "phase": "Streaming \u00b7 attempt 1/2",
+          "time": 12762.100000023842
+        }
+      ],
+      "saved_deck_size": 4
+    }
+  ],
+  "study_and_reload": true,
+  "page_errors": []
+}

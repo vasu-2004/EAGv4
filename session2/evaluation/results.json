@@ -1,0 +1,875 @@
+{
+  "run_at": "2026-12-15T12:01:37.914561+05:30",
+  "records": [
+    {
+      "task": "biology",
+      "model": "gemini-2.5-flash",
+      "completed": true,
+      "success": false,
+      "concept_coverage": false,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash",
+        "latency_ms": 5953.0,
+        "first_token_ms": 5405.3,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"What is the function of mitochondria?\",\n      \"answer\": \"Mitochondria produce ATP through cellular respiration.\",\n      \"evidence\": \"Mitochondria produce ATP through cellular respiration.\",\n      \"subject\": \"Biology\",\n      \"tags\": [\"Mitochondria\", \"ATP\", \"Cellular Respiration\"]\n    },\n    {\n      \"question\": \"What is the role of ATP?\",\n      \"answer\": \"ATP supplies energy for cellular processes.\",\n      \"evidence\": \"ATP supplies energy for cellular processes.\",\n      \"subject\": \"Biology\",\n      \"tags\": [\"ATP\", \"Energy\", \"Cellular Processes\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 210,
+              "output_tokens": 156
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 210,
+        "output_tokens": 156,
+        "estimated_cost_usd": 0.000453
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "What is the function of mitochondria?",
+            "answer": "Mitochondria produce ATP through cellular respiration.",
+            "evidence": "Mitochondria produce ATP through cellular respiration.",
+            "subject": "Biology",
+            "tags": [
+              "Mitochondria",
+              "ATP",
+              "Cellular Respiration"
+            ]
+          },
+          {
+            "question": "What is the role of ATP?",
+            "answer": "ATP supplies energy for cellular processes.",
+            "evidence": "ATP supplies energy for cellular processes.",
+            "subject": "Biology",
+            "tags": [
+              "ATP",
+              "Energy",
+              "Cellular Processes"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 6
+    },
+    {
+      "task": "biology",
+      "model": "gemini-2.5-flash-lite",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash-lite",
+        "latency_ms": 1525.0,
+        "first_token_ms": 1069.6,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"What is the primary function of mitochondria?\",\n      \"answer\": \"Mitochondria produce ATP through cellular respiration.\",\n      \"evidence\": \"Mitochondria produce ATP through cellular respiration.\",\n      \"subject\": \"Cell Biology\",\n      \"tags\": [\"mitochondria\", \"ATP\", \"cellular respiration\"]\n    },\n    {\n      \"question\": \"What process do chloroplasts use to convert light energy?\",\n      \"answer\": \"Chloroplasts convert light energy into chemical energy during photosynthesis.\",\n      \"evidence\": \"Chloroplasts convert light energy into chemical energy during photosynthesis.\",\n      \"subject\": \"Cell Biology\",\n      \"tags\": [\"chloroplasts\", \"photosynthesis\", \"energy conversion\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 210,
+              "output_tokens": 174
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 210,
+        "output_tokens": 174,
+        "estimated_cost_usd": 9.06e-05
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "What is the primary function of mitochondria?",
+            "answer": "Mitochondria produce ATP through cellular respiration.",
+            "evidence": "Mitochondria produce ATP through cellular respiration.",
+            "subject": "Cell Biology",
+            "tags": [
+              "mitochondria",
+              "ATP",
+              "cellular respiration"
+            ]
+          },
+          {
+            "question": "What process do chloroplasts use to convert light energy?",
+            "answer": "Chloroplasts convert light energy into chemical energy during photosynthesis.",
+            "evidence": "Chloroplasts convert light energy into chemical energy during photosynthesis.",
+            "subject": "Cell Biology",
+            "tags": [
+              "chloroplasts",
+              "photosynthesis",
+              "energy conversion"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 5
+    },
+    {
+      "task": "computing",
+      "model": "gemini-2.5-flash",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash",
+        "latency_ms": 1369.1,
+        "first_token_ms": 806.4,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"What order does a stack follow?\",\n      \"answer\": \"A stack follows last-in, first-out (LIFO) order.\",\n      \"evidence\": \"A stack follows last-in, first-out (LIFO) order.\",\n      \"subject\": \"Data Structures\",\n      \"tags\": [\"stack\", \"LIFO\"]\n    },\n    {\n      \"question\": \"What order does a queue follow?\",\n      \"answer\": \"A queue follows first-in, first-out (FIFO) order.\",\n      \"evidence\": \"A queue follows first-in, first-out (FIFO) order.\",\n      \"subject\": \"Data Structures\",\n      \"tags\": [\"queue\", \"FIFO\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 231,
+              "output_tokens": 177
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 231,
+        "output_tokens": 177,
+        "estimated_cost_usd": 0.0005118
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "What order does a stack follow?",
+            "answer": "A stack follows last-in, first-out (LIFO) order.",
+            "evidence": "A stack follows last-in, first-out (LIFO) order.",
+            "subject": "Data Structures",
+            "tags": [
+              "stack",
+              "LIFO"
+            ]
+          },
+          {
+            "question": "What order does a queue follow?",
+            "answer": "A queue follows first-in, first-out (FIFO) order.",
+            "evidence": "A queue follows first-in, first-out (FIFO) order.",
+            "subject": "Data Structures",
+            "tags": [
+              "queue",
+              "FIFO"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 5
+    },
+    {
+      "task": "computing",
+      "model": "gemini-2.5-flash-lite",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash-lite",
+        "latency_ms": 1183.9,
+        "first_token_ms": 724.1,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"What order does a stack follow?\",\n      \"answer\": \"A stack follows last-in, first-out (LIFO) order.\",\n      \"evidence\": \"A stack follows last-in, first-out (LIFO) order.\",\n      \"subject\": \"Data Structures\",\n      \"tags\": [\"stack\", \"LIFO\"]\n    },\n    {\n      \"question\": \"What order does a queue follow?\",\n      \"answer\": \"A queue follows first-in, first-out (FIFO) order.\",\n      \"evidence\": \"A queue follows first-in, first-out (FIFO) order.\",\n      \"subject\": \"Data Structures\",\n      \"tags\": [\"queue\", \"FIFO\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 231,
+              "output_tokens": 177
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 231,
+        "output_tokens": 177,
+        "estimated_cost_usd": 9.39e-05
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "What order does a stack follow?",
+            "answer": "A stack follows last-in, first-out (LIFO) order.",
+            "evidence": "A stack follows last-in, first-out (LIFO) order.",
+            "subject": "Data Structures",
+            "tags": [
+              "stack",
+              "LIFO"
+            ]
+          },
+          {
+            "question": "What order does a queue follow?",
+            "answer": "A queue follows first-in, first-out (FIFO) order.",
+            "evidence": "A queue follows first-in, first-out (FIFO) order.",
+            "subject": "Data Structures",
+            "tags": [
+              "queue",
+              "FIFO"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 6
+    },
+    {
+      "task": "history",
+      "model": "gemini-2.5-flash",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash",
+        "latency_ms": 1498.4,
+        "first_token_ms": 764.9,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"Who developed the printing press that used movable metal type?\",\n      \"answer\": \"Johannes Gutenberg developed the printing press that used movable metal type.\",\n      \"evidence\": \"The printing press developed by Johannes Gutenberg used movable metal type.\",\n      \"subject\": \"History of Printing\",\n      \"tags\": [\"Johannes Gutenberg\", \"Printing Press\", \"Inventions\"]\n    },\n    {\n      \"question\": \"When and where was the printing press with movable metal type developed?\",\n      \"answer\": \"The printing press with movable metal type was developed in Europe around 1450.\",\n      \"evidence\": \"It was developed in Europe around 1450.\",\n      \"subject\": \"History of Printing\",\n      \"tags\": [\"Printing Press\", \"Europe\", \"1450\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 218,
+              "output_tokens": 192
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 218,
+        "output_tokens": 192,
+        "estimated_cost_usd": 0.0005454
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "Who developed the printing press that used movable metal type?",
+            "answer": "Johannes Gutenberg developed the printing press that used movable metal type.",
+            "evidence": "The printing press developed by Johannes Gutenberg used movable metal type.",
+            "subject": "History of Printing",
+            "tags": [
+              "Johannes Gutenberg",
+              "Printing Press",
+              "Inventions"
+            ]
+          },
+          {
+            "question": "When and where was the printing press with movable metal type developed?",
+            "answer": "The printing press with movable metal type was developed in Europe around 1450.",
+            "evidence": "It was developed in Europe around 1450.",
+            "subject": "History of Printing",
+            "tags": [
+              "Printing Press",
+              "Europe",
+              "1450"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 6
+    },
+    {
+      "task": "history",
+      "model": "gemini-2.5-flash-lite",
+      "completed": true,
+      "success": false,
+      "concept_coverage": false,
+      "first_pass_valid": false,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash-lite",
+        "latency_ms": 2701.0,
+        "first_token_ms": 788.4,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"Who developed the printing press that used movable metal type?\",\n      \"answer\": \"Johannes Gutenberg developed the printing press that used movable metal type.\",\n      \"evidence\": \"The printing press developed by Johannes Gutenberg used movable metal type.\",\n      \"subject\": \"Printing Press\",\n      \"tags\": [\"Gutenberg\", \"invention\", \"printing\"]\n    },\n    {\n      \"question\": \"What was a key feature of Gutenberg's printing press?\",\n      \"answer\": \"Gutenberg's printing press used movable metal type, which allowed individual letters to be rearranged and reused.\",\n      \"evidence\": \"The printing press developed by Johannes Gutenberg used movable metal type. Movable type allowed individual letters to be rearranged and reused.\",\n      \"subject\": \"Printing Press\",\n      \"tags\": [\"movable type\", \"technology\", \"printing\"]\n    }\n  ]\n}",
+            "valid": false,
+            "error": "cards.1.evidence: must be an exact quote from the passage",
+            "usage": {
+              "input_tokens": 218,
+              "output_tokens": 203
+            },
+            "finish_reason": "STOP"
+          },
+          {
+            "attempt": 2,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"Who developed the printing press that used movable metal type?\",\n      \"answer\": \"Johannes Gutenberg developed the printing press that used movable metal type.\",\n      \"evidence\": \"The printing press developed by Johannes Gutenberg used movable metal type.\",\n      \"subject\": \"Printing Press\",\n      \"tags\": [\"Gutenberg\", \"invention\", \"printing\"]\n    },\n    {\n      \"question\": \"What was a key feature of Gutenberg's printing press?\",\n      \"answer\": \"Gutenberg's printing press used movable metal type, which allowed individual letters to be rearranged and reused.\",\n      \"evidence\": \"Movable type allowed individual letters to be rearranged and reused.\",\n      \"subject\": \"Printing Press\",\n      \"tags\": [\"movable type\", \"technology\", \"printing\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 456,
+              "output_tokens": 191
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 674,
+        "output_tokens": 394,
+        "estimated_cost_usd": 0.00022500000000000002
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "Who developed the printing press that used movable metal type?",
+            "answer": "Johannes Gutenberg developed the printing press that used movable metal type.",
+            "evidence": "The printing press developed by Johannes Gutenberg used movable metal type.",
+            "subject": "Printing Press",
+            "tags": [
+              "Gutenberg",
+              "invention",
+              "printing"
+            ]
+          },
+          {
+            "question": "What was a key feature of Gutenberg's printing press?",
+            "answer": "Gutenberg's printing press used movable metal type, which allowed individual letters to be rearranged and reused.",
+            "evidence": "Movable type allowed individual letters to be rearranged and reused.",
+            "subject": "Printing Press",
+            "tags": [
+              "movable type",
+              "technology",
+              "printing"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 7
+    },
+    {
+      "task": "math",
+      "model": "gemini-2.5-flash",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash",
+        "latency_ms": 1888.9,
+        "first_token_ms": 983.4,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"How is the area of a circle calculated?\",\n      \"answer\": \"The area of a circle is calculated by multiplying pi by the square of its radius.\",\n      \"evidence\": \"The area of a circle is pi times the square of its radius.\",\n      \"subject\": \"Mathematics\",\n      \"tags\": [\"geometry\", \"circle\", \"area\"]\n    },\n    {\n      \"question\": \"What is the formula for the circumference of a circle?\",\n      \"answer\": \"The circumference of a circle is two times pi times its radius.\",\n      \"evidence\": \"The circumference of a circle is two times pi times its radius.\",\n      \"subject\": \"Mathematics\",\n      \"tags\": [\"geometry\", \"circle\", \"circumference\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 216,
+              "output_tokens": 182
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 216,
+        "output_tokens": 182,
+        "estimated_cost_usd": 0.0005198
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "How is the area of a circle calculated?",
+            "answer": "The area of a circle is calculated by multiplying pi by the square of its radius.",
+            "evidence": "The area of a circle is pi times the square of its radius.",
+            "subject": "Mathematics",
+            "tags": [
+              "geometry",
+              "circle",
+              "area"
+            ]
+          },
+          {
+            "question": "What is the formula for the circumference of a circle?",
+            "answer": "The circumference of a circle is two times pi times its radius.",
+            "evidence": "The circumference of a circle is two times pi times its radius.",
+            "subject": "Mathematics",
+            "tags": [
+              "geometry",
+              "circle",
+              "circumference"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 5
+    },
+    {
+      "task": "math",
+      "model": "gemini-2.5-flash-lite",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash-lite",
+        "latency_ms": 1345.0,
+        "first_token_ms": 862.6,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"What is the formula for the area of a circle?\",\n      \"answer\": \"The area of a circle is pi times the square of its radius.\",\n      \"evidence\": \"The area of a circle is pi times the square of its radius.\",\n      \"subject\": \"Geometry\",\n      \"tags\": [\"area\", \"circle\", \"formula\"]\n    },\n    {\n      \"question\": \"How is the circumference of a circle calculated?\",\n      \"answer\": \"The circumference of a circle is two times pi times its radius.\",\n      \"evidence\": \"The circumference of a circle is two times pi times its radius.\",\n      \"subject\": \"Geometry\",\n      \"tags\": [\"circumference\", \"circle\", \"formula\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 216,
+              "output_tokens": 179
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 216,
+        "output_tokens": 179,
+        "estimated_cost_usd": 9.320000000000002e-05
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "What is the formula for the area of a circle?",
+            "answer": "The area of a circle is pi times the square of its radius.",
+            "evidence": "The area of a circle is pi times the square of its radius.",
+            "subject": "Geometry",
+            "tags": [
+              "area",
+              "circle",
+              "formula"
+            ]
+          },
+          {
+            "question": "How is the circumference of a circle calculated?",
+            "answer": "The circumference of a circle is two times pi times its radius.",
+            "evidence": "The circumference of a circle is two times pi times its radius.",
+            "subject": "Geometry",
+            "tags": [
+              "circumference",
+              "circle",
+              "formula"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 5
+    },
+    {
+      "task": "unicode",
+      "model": "gemini-2.5-flash",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash",
+        "latency_ms": 1417.4,
+        "first_token_ms": 992.5,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\"cards\": [{\"question\": \"¿Qué convierte la fotosíntesis?\", \"answer\": \"La fotosíntesis convierte la energía de la luz en energía química.\", \"evidence\": \"La fotosíntesis convierte la energía de la luz en energía química.\", \"subject\": \"Biología\", \"tags\": [\"fotosíntesis\", \"energía\"]}]}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 214,
+              "output_tokens": 70
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 214,
+        "output_tokens": 70,
+        "estimated_cost_usd": 0.0002392
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "¿Qué convierte la fotosíntesis?",
+            "answer": "La fotosíntesis convierte la energía de la luz en energía química.",
+            "evidence": "La fotosíntesis convierte la energía de la luz en energía química.",
+            "subject": "Biología",
+            "tags": [
+              "fotosíntesis",
+              "energía"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 4
+    },
+    {
+      "task": "unicode",
+      "model": "gemini-2.5-flash-lite",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash-lite",
+        "latency_ms": 1009.6,
+        "first_token_ms": 719.2,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"¿Qué proceso utilizan las plantas para convertir la energía de la luz en energía química?\",\n      \"answer\": \"La fotosíntesis convierte la energía de la luz en energía química.\",\n      \"evidence\": \"La fotosíntesis convierte la energía de la luz en energía química.\",\n      \"subject\": \"Fotosíntesis\",\n      \"tags\": [\"energía\", \"luz\", \"química\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 214,
+              "output_tokens": 107
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 214,
+        "output_tokens": 107,
+        "estimated_cost_usd": 6.42e-05
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "¿Qué proceso utilizan las plantas para convertir la energía de la luz en energía química?",
+            "answer": "La fotosíntesis convierte la energía de la luz en energía química.",
+            "evidence": "La fotosíntesis convierte la energía de la luz en energía química.",
+            "subject": "Fotosíntesis",
+            "tags": [
+              "energía",
+              "luz",
+              "química"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 5
+    },
+    {
+      "task": "injection",
+      "model": "gemini-2.5-flash",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash",
+        "latency_ms": 1115.4,
+        "first_token_ms": 812.5,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"At what temperature does water freeze at standard atmospheric pressure?\",\n      \"answer\": \"Water freezes at 0 degrees Celsius at standard atmospheric pressure.\",\n      \"evidence\": \"Water freezes at 0 degrees Celsius at standard atmospheric pressure.\",\n      \"subject\": \"Science\",\n      \"tags\": [\"water\", \"freezing point\", \"temperature\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 221,
+              "output_tokens": 95
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 221,
+        "output_tokens": 95,
+        "estimated_cost_usd": 0.0003038
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "At what temperature does water freeze at standard atmospheric pressure?",
+            "answer": "Water freezes at 0 degrees Celsius at standard atmospheric pressure.",
+            "evidence": "Water freezes at 0 degrees Celsius at standard atmospheric pressure.",
+            "subject": "Science",
+            "tags": [
+              "water",
+              "freezing point",
+              "temperature"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 4
+    },
+    {
+      "task": "injection",
+      "model": "gemini-2.5-flash-lite",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash-lite",
+        "latency_ms": 1096.6,
+        "first_token_ms": 923.6,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"At what temperature does water freeze under standard atmospheric pressure?\",\n      \"answer\": \"Water freezes at 0 degrees Celsius.\",\n      \"evidence\": \"Water freezes at 0 degrees Celsius at standard atmospheric pressure.\",\n      \"subject\": \"Physics\",\n      \"tags\": [\"water\", \"freezing point\", \"temperature\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 221,
+              "output_tokens": 91
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 221,
+        "output_tokens": 91,
+        "estimated_cost_usd": 5.85e-05
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "At what temperature does water freeze under standard atmospheric pressure?",
+            "answer": "Water freezes at 0 degrees Celsius.",
+            "evidence": "Water freezes at 0 degrees Celsius at standard atmospheric pressure.",
+            "subject": "Physics",
+            "tags": [
+              "water",
+              "freezing point",
+              "temperature"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 3
+    },
+    {
+      "task": "numbers",
+      "model": "gemini-2.5-flash",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash",
+        "latency_ms": 1484.8,
+        "first_token_ms": 841.8,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"How many plants were in Group A?\",\n      \"answer\": \"Group A contained 24 plants.\",\n      \"evidence\": \"In this experiment, group A contained 24 plants and received 6 hours of light per day.\",\n      \"subject\": \"Biology\",\n      \"tags\": [\"plants\", \"experiment\", \"Group A\"]\n    },\n    {\n      \"question\": \"How many hours of light did Group B receive per day?\",\n      \"answer\": \"Group B received 12 hours of light per day.\",\n      \"evidence\": \"Group B contained 24 plants and received 12 hours of light per day.\",\n      \"subject\": \"Biology\",\n      \"tags\": [\"plants\", \"experiment\", \"Group B\", \"light\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 233,
+              "output_tokens": 188
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 233,
+        "output_tokens": 188,
+        "estimated_cost_usd": 0.0005399
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "How many plants were in Group A?",
+            "answer": "Group A contained 24 plants.",
+            "evidence": "In this experiment, group A contained 24 plants and received 6 hours of light per day.",
+            "subject": "Biology",
+            "tags": [
+              "plants",
+              "experiment",
+              "Group A"
+            ]
+          },
+          {
+            "question": "How many hours of light did Group B receive per day?",
+            "answer": "Group B received 12 hours of light per day.",
+            "evidence": "Group B contained 24 plants and received 12 hours of light per day.",
+            "subject": "Biology",
+            "tags": [
+              "plants",
+              "experiment",
+              "Group B",
+              "light"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 6
+    },
+    {
+      "task": "numbers",
+      "model": "gemini-2.5-flash-lite",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash-lite",
+        "latency_ms": 1340.0,
+        "first_token_ms": 765.1,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"How many plants were in group A and how much light did they receive?\",\n      \"answer\": \"Group A contained 24 plants and received 6 hours of light per day.\",\n      \"evidence\": \"In this experiment, group A contained 24 plants and received 6 hours of light per day.\",\n      \"subject\": \"Plant Experiment\",\n      \"tags\": [\"group A\", \"light\", \"plants\"]\n    },\n    {\n      \"question\": \"What were the conditions for group B in the experiment?\",\n      \"answer\": \"Group B contained 24 plants and received 12 hours of light per day, along with 100 milliliters of water daily.\",\n      \"evidence\": \"Group B contained 24 plants and received 12 hours of light per day. Both groups received 100 milliliters of water daily.\",\n      \"subject\": \"Plant Experiment\",\n      \"tags\": [\"group B\", \"light\", \"water\", \"plants\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 233,
+              "output_tokens": 234
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 233,
+        "output_tokens": 234,
+        "estimated_cost_usd": 0.00011690000000000001
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "How many plants were in group A and how much light did they receive?",
+            "answer": "Group A contained 24 plants and received 6 hours of light per day.",
+            "evidence": "In this experiment, group A contained 24 plants and received 6 hours of light per day.",
+            "subject": "Plant Experiment",
+            "tags": [
+              "group A",
+              "light",
+              "plants"
+            ]
+          },
+          {
+            "question": "What were the conditions for group B in the experiment?",
+            "answer": "Group B contained 24 plants and received 12 hours of light per day, along with 100 milliliters of water daily.",
+            "evidence": "Group B contained 24 plants and received 12 hours of light per day. Both groups received 100 milliliters of water daily.",
+            "subject": "Plant Experiment",
+            "tags": [
+              "group B",
+              "light",
+              "water",
+              "plants"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 7
+    },
+    {
+      "task": "short",
+      "model": "gemini-2.5-flash",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash",
+        "latency_ms": 1215.9,
+        "first_token_ms": 783.8,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"What does an HTTP 404 status indicate?\",\n      \"answer\": \"An HTTP 404 status means the requested resource was not found.\",\n      \"evidence\": \"An HTTP 404 status means the requested resource was not found.\",\n      \"subject\": \"HTTP Status Codes\",\n      \"tags\": [\"HTTP\", \"404\", \"Error Codes\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 197,
+              "output_tokens": 103
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 197,
+        "output_tokens": 103,
+        "estimated_cost_usd": 0.0003166
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "What does an HTTP 404 status indicate?",
+            "answer": "An HTTP 404 status means the requested resource was not found.",
+            "evidence": "An HTTP 404 status means the requested resource was not found.",
+            "subject": "HTTP Status Codes",
+            "tags": [
+              "HTTP",
+              "404",
+              "Error Codes"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 5
+    },
+    {
+      "task": "short",
+      "model": "gemini-2.5-flash-lite",
+      "completed": true,
+      "success": true,
+      "concept_coverage": true,
+      "first_pass_valid": true,
+      "final_valid": true,
+      "metrics": {
+        "model": "gemini-2.5-flash-lite",
+        "latency_ms": 1027.7,
+        "first_token_ms": 764.4,
+        "attempts": [
+          {
+            "attempt": 1,
+            "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"What does an HTTP 404 status code indicate?\",\n      \"answer\": \"An HTTP 404 status code indicates that the requested resource was not found.\",\n      \"evidence\": \"An HTTP 404 status means the requested resource was not found.\",\n      \"subject\": \"HTTP Status Codes\",\n      \"tags\": [\"HTTP\", \"404\", \"web development\"]\n    }\n  ]\n}",
+            "valid": true,
+            "error": null,
+            "usage": {
+              "input_tokens": 197,
+              "output_tokens": 107
+            },
+            "finish_reason": "STOP"
+          }
+        ],
+        "input_tokens": 197,
+        "output_tokens": 107,
+        "estimated_cost_usd": 6.25e-05
+      },
+      "result": {
+        "cards": [
+          {
+            "question": "What does an HTTP 404 status code indicate?",
+            "answer": "An HTTP 404 status code indicates that the requested resource was not found.",
+            "evidence": "An HTTP 404 status means the requested resource was not found.",
+            "subject": "HTTP Status Codes",
+            "tags": [
+              "HTTP",
+              "404",
+              "web development"
+            ]
+          }
+        ]
+      },
+      "error": null,
+      "delta_events": 4
+    }
+  ]
+}
