@@ -16,11 +16,11 @@ The general UI/failure tests use explicitly labeled fixtures. A separate live br
 
 ## What passed
 
-Python tests cover output streaming, token accounting without double-counting per-chunk cumulative usage, malformed JSON repair, the exact validation error in the corrective prompt, no more than two attempts, schema/type/unknown-field rejection, missing evidence, blank content, requested counts, duplicate questions, no transport retries, input bounds, and bridge authentication/Host/Origin checks.
+Python tests cover output streaming, token accounting without double-counting per-chunk cumulative usage, malformed JSON repair, the exact validation error in the corrective prompt, no more than two attempts, schema/type/unknown-field rejection, missing evidence, blank content, requested counts, duplicate questions, no transport retries, input bounds, and bridge Host/Origin/custom-header checks.
 
 JavaScript tests cover strict schema rejection, source grounding and count, split UTF-8 bytes and NDJSON event boundaries, final event without a trailing newline, and safe source-fragment creation with executable URL rejection.
 
-The real Chromium extension test covers installation/loading, bridge health and pairing, manual-card save and reload persistence, search, reveal, Again, Got it, due counts, review totals, persistent dark mode, fixture-based generation preview and explicit save, JSON/Markdown downloads, duplicate-safe reimport, invalid import rejection with no partial writes, confirmed deletion, retry/error display, truncated stream rejection, short input validation, and capture handoff through session storage. There were no page JavaScript errors.
+The real Chromium extension test covers installation/loading, automatic operation without token pairing, manual-card save and reload persistence, search, reveal, Again, Got it, due counts, review totals, persistent dark mode, fixture-based generation preview and explicit save, JSON/Markdown downloads, duplicate-safe reimport, invalid import rejection with no partial writes, confirmed deletion, retry/error display, truncated stream rejection, short input validation, and capture handoff through session storage. There were no page JavaScript errors.
 
 The separate streaming test sends NDJSON events over real HTTP with 800 ms delays. It checks that the browser displays incomplete JSON before the final event, hides Save during streaming, validates the final object, and cancels without saving. It does not contact Google and has no benchmark cost/latency significance.
 
@@ -59,6 +59,10 @@ The separate streaming test sends NDJSON events over real HTTP with 800 ms delay
 ## Repeat the live verification
 
 1. Run `gcloud auth application-default login` and complete Google's browser sign-in.
-2. Start the bridge, pair Recall, select a passage and generate with each model. Check streamed text, valid preview, save, study and source navigation.
+2. Start the bridge, open Recall, select a passage and generate with each model. Check streamed text, valid preview, save, study and source navigation.
 3. From `session2`, run `python -m evaluation.run` (or the `.venv` Python). Review generated cards and `evaluation/RESULTS.md`.
 4. Run `python tests/live_browser_test.py` for the automated live extension check. Update this report using the actual outcomes, then run `python package.py` to refresh both ZIPs and SHA-256 sums.
+
+## Version 2.0.2 token-removal correction
+
+The current files were found to contain the older 2.0.0 token screen. Removed the Connection section, token gate and Authorization header, and removed bridge bearer-token authentication. Generation now requires an extension Origin plus a fixed custom header and uses Google ADC. Old stored pairing values are discarded without changing the deck. Python and JavaScript checks were rerun; the Chromium UI test verifies no Connection tab is present.

@@ -23,8 +23,6 @@ def main():
         page.goto(worker.url.replace('background.js','popup.html?workspace=1'))
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.evaluate('(token)=>chrome.storage.local.set({bridgeToken:token})',
-                      (ROOT/'.local/bridge-token.txt').read_text().strip())
         for model in ['gemini-2.5-flash','gemini-2.5-flash-lite']:
             page.locator('[data-view=create]').click()
             page.locator('#passage').fill(PASSAGE)

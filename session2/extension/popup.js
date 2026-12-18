@@ -79,8 +79,6 @@ $('passage').oninput = () => { source = {url:'',title:'Pasted passage'}; $('sour
 $('generate').onclick = async () => {
   const passage = $('passage').value.trim(), count = Number($('cardCount').value), model = $('model').value;
   if (passage.length < 20 || passage.length > 6000) return tell('Use a passage between 20 and 6,000 characters.');
-  const {bridgeToken} = await chrome.storage.local.get('bridgeToken');
-  if (!bridgeToken) { show('settings'); return tell('Connect the local bridge first. Manual cards are always available.'); }
   pending = null; $('preview').replaceChildren(); $('saveGenerated').hidden = true;
   $('generation').hidden = false; $('stream').textContent = ''; $('timing').textContent = ''; $('retryNotice').textContent = '';
   $('phase').textContent = 'Connecting…'; $('generate').disabled = true; $('expand').disabled = true; $('cancel').hidden = false;
@@ -88,7 +86,7 @@ $('generate').onclick = async () => {
   const capturedSource = {...source}; let complete = false;
   tell('Generating from your passage. Keep Recall open, or use ↗ to work in a tab before starting.');
   try {
-    const response = await fetch(BRIDGE + '/generate', {method:'POST', headers:{'Content-Type':'application/json',Authorization:'Bearer ' + bridgeToken},body:JSON.stringify({passage,count,model}),signal:controller.signal});
+    const response = await fetch(BRIDGE + '/generate', {method:'POST', headers:{'Content-Type':'application/json','X-Recall-Client':'recall-extension'},body:JSON.stringify({passage,count,model}),signal:controller.signal});
     await readEvents(response, event => {
       if (event.type === 'attempt') { $('phase').textContent = `Streaming · attempt ${event.attempt}/2`; $('stream').textContent = ''; }
       if (event.type === 'delta') { $('stream').textContent += event.text; $('stream').scrollTop = $('stream').scrollHeight; }
@@ -107,7 +105,7 @@ $('generate').onclick = async () => {
     if (!complete) throw Error('Stream ended before validation completed. Please try again.');
   } catch (error) {
     pending = null; $('preview').replaceChildren(); $('saveGenerated').hidden = true; $('phase').textContent = 'Not saved';
-    tell(error.name === 'AbortError' ? 'Generation stopped or timed out. No cards were saved.' : error.message + ' No cards were saved.');
+    tell(error.name === 'AbortError' ? 'Generation stopped or timed out. No cards were saved.' : (error instanceof TypeError ? 'Local helper is unavailable. Run session2/start.ps1 and keep it running.' : error.message) + ' No cards were saved.');
   } finally { clearTimeout(timer); controller = null; $('generate').disabled = false; $('expand').disabled = false; $('cancel').hidden = true; }
 };
 $('cancel').onclick = () => controller?.abort();
@@ -151,21 +149,13 @@ $('importFile').onchange = async () => {
   } catch (e) { tell('Import rejected: ' + e.message); }
   finally { $('importFile').value = ''; }
 };
-$('connect').onclick = async () => {
-  const token = $('token').value.trim();
-  try {
-    const r = await fetch(BRIDGE+'/health',{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(5000)});
-    if (!r.ok) throw Error('Token was not accepted');
-    await chrome.storage.local.set({bridgeToken:token}); tell('Bridge connected. Ready to generate.');
-  } catch (e) { tell('Connection failed. Run start.ps1 and check your local token. ' + e.message); }
-};
-$('forget').onclick = async () => { await chrome.storage.local.remove('bridgeToken'); $('token').value=''; tell('Token removed from Recall.'); };
 $('theme').onclick = async () => { const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = theme; await chrome.storage.local.set({theme}); };
 $('expand').onclick = async () => { await chrome.storage.session.set({capture:{passage:$('passage').value,...source}}); await chrome.tabs.create({url:chrome.runtime.getURL('popup.html?workspace=1')}); };
 async function init() {
+  await chrome.storage.local.remove('bridgeToken');
   if (new URLSearchParams(location.search).has('workspace')) document.body.classList.add('workspace');
-  const stored = await chrome.storage.local.get({deck:[],theme:'light',bridgeToken:''});
-  deck = stored.deck; document.documentElement.dataset.theme=stored.theme; $('token').value=stored.bridgeToken; render();
+  const stored = await chrome.storage.local.get({deck:[],theme:'light'});
+  deck = stored.deck; document.documentElement.dataset.theme=stored.theme; render();
   let capture = (await chrome.storage.session.get('capture')).capture;
   if (capture) await chrome.storage.session.remove('capture');
   else {

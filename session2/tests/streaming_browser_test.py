@@ -34,7 +34,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(204)
         self.send_header('Access-Control-Allow-Origin',self.headers.get('Origin',''))
-        self.send_header('Access-Control-Allow-Headers','Content-Type, Authorization')
+        self.send_header('Access-Control-Allow-Headers','Content-Type, X-Recall-Client')
         self.send_header('Access-Control-Allow-Methods','POST')
         self.end_headers()
 
@@ -49,7 +49,6 @@ def main():
                 args=[f'--disable-extensions-except={ROOT/"extension"}',f'--load-extension={ROOT/"extension"}'])
             worker=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker')
             page=ctx.new_page();page.goto(worker.url.replace('background.js','popup.html'))
-            page.evaluate("chrome.storage.local.set({bridgeToken:'fixture-only-token'})")
             page.locator('#passage').fill(PASSAGE);page.locator('#cardCount').select_option('1')
             page.locator('#generate').click()
             expect(page.locator('#stream')).to_have_text('{"cards":[')

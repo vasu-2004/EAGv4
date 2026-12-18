@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace as NS
 from bridge.engine import generate, validate_reply
 from fastapi.testclient import TestClient
-from bridge.server import app, TOKEN
+from bridge.server import app
 
 PASSAGE = 'A stack follows last-in, first-out order. A queue follows first-in, first-out order.'
 GOOD = {'cards':[{'question':'How does a stack work?', 'answer':'Last-in, first-out.', 'evidence':'A stack follows last-in, first-out order.', 'subject':'Computing','tags':['stack']}]}
@@ -58,11 +58,13 @@ class PipelineTests(unittest.TestCase):
 
     def test_bridge_boundary(self):
         c=TestClient(app)
-        self.assertEqual(c.get('/health').status_code,401)
-        self.assertEqual(c.get('/health',headers={'Authorization':'Bearer '+TOKEN}).status_code,200)
-        self.assertEqual(c.get('/health',headers={'Origin':'https://evil.example','Authorization':'Bearer '+TOKEN}).status_code,403)
+        self.assertEqual(c.get('/health').status_code,200)
+        self.assertEqual(c.get('/health',headers={'Origin':'chrome-extension://'+'a'*32,'X-Recall-Client':'recall-extension'}).status_code,200)
+        self.assertEqual(c.get('/health',headers={'Origin':'https://evil.example'}).status_code,403)
+        self.assertEqual(c.post('/generate',json={'passage':PASSAGE}).status_code,403)
+        self.assertEqual(c.post('/generate',json={'passage':PASSAGE},headers={'Origin':'chrome-extension://'+'a'*32}).status_code,403)
         self.assertEqual(c.get('/health',headers={'Host':'evil.example'}).status_code,403)
-        self.assertEqual(c.post('/generate',json={'passage':'short'},headers={'Authorization':'Bearer '+TOKEN}).status_code,422)
+        self.assertEqual(c.post('/generate',json={'passage':'short'},headers={'Origin':'chrome-extension://'+'a'*32,'X-Recall-Client':'recall-extension'}).status_code,422)
 
 
 if __name__=='__main__': unittest.main()

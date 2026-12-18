@@ -2,7 +2,7 @@
   "browser": "151.0.7922.34",
   "checks": [
     "Unpacked Manifest V3 extension loaded in real Chromium; empty state rendered",
-    "Real loopback bridge health/auth connection from extension origin",
+    "Connection tab removed; no pairing setup required",
     "Manual card saved and persisted after reload",
     "Library search filters cards",
     "Study reveal, Again requeue, Got it scheduling and persisted review count",

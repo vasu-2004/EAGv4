@@ -13,7 +13,7 @@ Prerequisites: Chrome/Chromium, Python 3.11+, Google Cloud CLI, and a Google Clo
 3. If ADC cannot detect your project, set `$env:MODEL_PROJECT_ID = 'your-project-id'` in that terminal.
 4. Run `powershell -ExecutionPolicy Bypass -File .\start.ps1`. This creates a local Python environment, installs the bridge requirements and starts the server on `127.0.0.1:8765`. Leave the terminal running. Alternatively install requirements yourself and run `python -m uvicorn bridge.server:app --host 127.0.0.1 --port 8765`.
 5. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the `extension` folder containing `manifest.json`. For the extension-only ZIP, extract it and select its root folder. Chrome's Load unpacked does not accept the ZIP itself.
-6. Open Recall → **Connection**. Copy the value from `.local/bridge-token.txt` into the token field and click **Save & check connection**. This checks the local bridge; a generation request also tests Google authentication.
+6. Open Recall. Version 2.0.2 automatically uses the running local helper and your gcloud Application Default Credentials. No Connection tab or token setup is needed.
 7. Highlight a passage on a regular webpage and open Recall. Choose a model and card count, then **Generate flashcards**. Or right-click the highlight → **Make flashcards with Recall** to open a persistent tab. The tab is recommended for longer sessions.
 8. Watch JSON arrive, inspect the validated preview and source quotations, then save. Library supports search, JSON backups and Markdown export. Study supports answer reveal, Again, and Got it scheduling.
 
@@ -59,12 +59,12 @@ For an actual provider integration check, run `python tests/live_browser_test.py
 ## Permissions and data
 
 - `activeTab` + `scripting`: read selected text only after opening Recall on that tab. Restricted Chrome pages and the Chrome Web Store may reject capture; paste text instead.
-- `storage`: local cards/theme/token and short-lived capture handoff.
+- `storage`: local cards/theme and short-lived capture handoff.
 - `contextMenus`: selection → Recall action.
 - Host access to `http://127.0.0.1/*`: the local bridge; the extension CSP restricts connections to port 8765. Chrome host permission patterns cannot constrain ports.
 - No broad website access, telemetry, externally hosted scripts, API key in the extension or cloud sync.
 
-The bridge binds only to loopback, requires a random bearer token, checks Host and Origin, allows only extension CORS origins and validates input limits. Its local pairing token is not a Google credential, but should still stay private. `.local`, `.venv` and credentials are excluded from the source package. To rotate pairing, stop the bridge, delete only `.local/bridge-token.txt`, restart and reconnect Recall. This is a personal desktop helper, not a multi-user hosted API.
+The bridge binds only to loopback, checks Host and Origin, requires an extension Origin plus the Recall custom header for generation, and validates input limits. No pairing token is needed. Google credentials stay in the desktop ADC store. The helper must be running. Use `gcloud auth application-default login` for Google authentication; CLI-only `gcloud auth login` does not configure ADC.
 
 Use one Recall workspace at a time when editing a deck: concurrent storage writes across multiple tabs are not transactionally merged. Export JSON regularly. A different unpacked extension path may produce a different Chrome extension ID/storage area; preserve your old installation and export before migrating. Existing Session 1 cards under the same extension ID are readable with default study metadata.
 

@@ -32,7 +32,7 @@ export function validateCards(value, schema, passage, count) {
   return value;
 }
 export async function readEvents(response, onEvent) {
-  if (!response.ok) throw Error(`Bridge returned ${response.status}. Check your token and connection.`);
+  if (!response.ok) throw Error(`Bridge returned ${response.status}. Check that the local helper is running.`);
   const reader = response.body.getReader(), decoder = new TextDecoder();
   let buffer = '';
   try {

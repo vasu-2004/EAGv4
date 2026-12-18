@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Recall</title>
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<header><img src="48.png" width="32" alt=""><strong>Recall</strong><small id="count"></small></header>
+<nav><button id="cards">My cards</button><button id="study">Study</button></nav>
+<p id="status" role="status"></p>
+<main id="library">
+<form id="capture" hidden>
+<label for="question">NEW QUESTION</label>
+<textarea rows="2" id="question" maxlength="300" placeholder="What do you want to remember?" required></textarea>
+<blockquote id="selection"></blockquote>
+<button class="primary">Save card</button>
+</form>
+<input type="search" id="search" placeholder="Search cards or websites" aria-label="Search cards or websites">
+<section id="list"></section>
+<button id="export">Export all as Markdown ↓</button>
+</main>
+<main id="quiz" hidden></main>
+<script src="core.js"></script><script src="popup.js"></script>
+</body></html>

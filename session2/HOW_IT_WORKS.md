@@ -14,7 +14,7 @@ Recall converts a selected webpage passage into study questions. The Chrome exte
 | `extension/core.js` | Preserved Session 1 helpers, including safe source text-fragment links |
 | `extension/validation.js` | Strict validator for the schema vocabulary in use; streaming NDJSON decoder |
 | `extension/schema.json` | Shared contract for model output |
-| `bridge/server.py` | Authenticated loopback HTTP endpoint; streams events without buffering the full reply |
+| `bridge/server.py` | Extension-restricted loopback HTTP endpoint; streams events without buffering the full reply |
 | `bridge/engine.py` | Gemini request, JSON validation, grounding checks, one retry and usage measurements |
 | `evaluation/run.py` | Same pipeline applied to fixed tasks for both models, then a Markdown table |
 

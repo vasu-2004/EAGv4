@@ -6,7 +6,7 @@
 
 **Practical features:** Exact source quotations, preview before saving, source links, editable manual cards, local library search, categories and tags, simple spaced repetition, due-card/review counters, dark mode, right-click capture, and JSON/Markdown exports. No browsing-history collection or automatic page scanning.
 
-**Technology:** HTML, CSS and vanilla JavaScript; Chrome Manifest V3, `chrome.storage.local`, `activeTab`, scripting and context-menu APIs; Python, FastAPI and Google Gen AI SDK; Vertex AI ADC authentication; JSON Schema validation; streamed NDJSON over a local authenticated connection. No frontend framework or remotely loaded extension code.
+**Technology:** HTML, CSS and vanilla JavaScript; Chrome Manifest V3, `chrome.storage.local`, `activeTab`, scripting and context-menu APIs; Python, FastAPI and Google Gen AI SDK; Vertex AI ADC authentication; JSON Schema validation; streamed NDJSON over a local extension-restricted connection. No frontend framework or remotely loaded extension code.
 
 **Distinctive value:** Each AI card carries an exact supporting quote from the selected passage. Incomplete or invalid model output cannot become a saved card. The user sees the response arrive and can verify the final result before adding it to a personal revision library.
 
