@@ -1,0 +1,29 @@
+{
+  "name": "toolnest",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test test/unit.test.mjs",
+    "build": "node build.mjs",
+    "release": "node build.mjs --minify",
+    "e2e": "node build.mjs && node test/e2e.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "heic2any": "^0.0.4",
+    "js-yaml": "^5.6.1",
+    "jsqr": "^1.4.0",
+    "marked": "^18.4.4",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "qrcode": "^1.5.4"
+  },
+  "type": "module"
+}
