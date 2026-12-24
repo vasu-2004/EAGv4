@@ -1,0 +1,107 @@
+// Unit tests for text tools, the registry and PDF page ranges. Run: node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { TEXT_TOOLS, parseCSV, diffLines } from '../src/tools/text.js';
+import { runTextTool } from '../src/tools/index.js';
+import { parseRanges } from '../src/core/pdfops.js';
+import { md5 } from '../src/core/md5.js';
+import { validateInput, AGENT_TOOLS } from '../src/agent/tools.js';
+
+const tool = id => TEXT_TOOLS.find(t => t.id === id);
+const defaults = t => Object.fromEntries((t.options || []).map(o => [o.key, o.default]));
+const run = (id, input, opts = {}, input2) => tool(id).run(input, { ...defaults(tool(id)), ...opts }, input2);
+
+test('every text tool runs on its sample with default options', async () => {
+  for (const t of TEXT_TOOLS) {
+    if (t.id === 'html-to-text') continue; // needs DOMParser (browser only)
+    const out = await runTextTool({ ...t }, t.sample ?? '', {}, t.twoInputs ? 'other text\nline' : undefined);
+    assert.equal(typeof out, 'string', `${t.id} should return a string`);
+  }
+});
+
+test('ids are unique', () => {
+  const ids = TEXT_TOOLS.map(t => t.id);
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test('JSON tools', async () => {
+  assert.equal(await run('json-minify', '{ "a": [1, 2] }'), '{"a":[1,2]}');
+  assert.match(await run('json-format', '{"b":1,"a":2}', { sort: true }), /"a": 2,\n\s+"b": 1/);
+  await assert.rejects(async () => run('json-format', '{bad'));
+  const csv = await run('json-to-csv', '[{"name":"Ann","age":3},{"name":"Bo, Jr","age":4}]');
+  assert.equal(csv.split('\n')[0], 'name,age');
+  assert.match(csv, /"Bo, Jr"/);
+  const back = JSON.parse(await run('csv-to-json', 'name,age\nAnn,3\n"Bo, Jr",4'));
+  assert.equal(back[1].name, 'Bo, Jr');
+  assert.match(await run('json-to-yaml', '{"a":{"b":[1,2]}}'), /a:\n\s+b:\n\s+- 1/);
+  assert.deepEqual(JSON.parse(await run('yaml-to-json', 'a: 1\nb: [x, y]')), { a: 1, b: ['x', 'y'] });
+});
+
+test('parseCSV handles quotes and newlines', () => {
+  assert.deepEqual(parseCSV('a,b\n"x\ny","q""z"'), [['a', 'b'], ['x\ny', 'q"z']]);
+});
+
+test('encoding tools round-trip, including Unicode', async () => {
+  const s = 'héllo wörld ✓';
+  assert.equal(await run('base64-decode', await run('base64-encode', s)), s);
+  assert.equal(await run('base64-encode', 'hi'), 'aGk=');
+});
+
+test('hashes', async () => {
+  assert.equal(md5(new TextEncoder().encode('')), 'd41d8cd98f00b204e9800998ecf8427e');
+  const out = await run('hash', 'abc');
+  assert.match(out, /ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad/); // SHA-256
+  assert.match(out, /900150983cd24fb0d6963f7d28e17f72/); // MD5
+});
+
+test('JWT decode', async () => {
+  const jwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4iLCJpYXQiOjE1MTYyMzkwMjJ9.x';
+  const out = await run('jwt-decode', jwt);
+  assert.match(out, /"name": "John"/);
+  assert.match(out, /HS256/);
+});
+
+test('text tools', async () => {
+  assert.equal(await run('slugify', 'Hello, World! Ça va?'), 'hello-world-ca-va');
+  assert.equal(await run('dedupe-lines', 'a\nb\na\nc'), 'a\nb\nc');
+  assert.match(await run('word-count', 'one two three'), /Words\D*3/);
+  const d = diffLines('a\nb\nc', 'a\nc\nd');
+  assert.match(d, /^- b$/m);
+  assert.match(d, /^\+ d$/m);
+});
+
+test('calculators', async () => {
+  assert.match(await run('proportion', '2 : 4 = 3 : x'), /\b6\b/);
+  assert.match(await run('date-diff', '2026-01-01\n2026-01-31'), /30 days/);
+  assert.match(await run('unit-convert', '1 km to m'), /1,?000/);
+});
+
+test('MCP validator flags problems', async () => {
+  const good = await run('mcp-validate', JSON.stringify({ mcpServers: { fs: { command: 'npx', args: ['-y', 'server-fs'] } } }));
+  const bad = await run('mcp-validate', JSON.stringify({ mcpServers: { x: { args: 'nope' } } }));
+  assert.notEqual(good, bad);
+  assert.match(bad, /✗|error|missing/i);
+});
+
+test('parseRanges', () => {
+  assert.deepEqual(parseRanges('1-3, 5', 10), [0, 1, 2, 4]);
+  assert.deepEqual(parseRanges('8-', 10), [7, 8, 9]);
+  assert.deepEqual(parseRanges('odd', 5), [0, 2, 4]);
+  assert.deepEqual(parseRanges('even', 5), [1, 3]);
+  assert.deepEqual(parseRanges('last', 4), [3]);
+  assert.deepEqual(parseRanges('all', 3), [0, 1, 2]);
+  assert.throws(() => parseRanges('12', 5));
+});
+
+test('agent tool input validation', () => {
+  assert.equal(new Set(AGENT_TOOLS.map(t => t.name)).size, AGENT_TOOLS.length);
+  assert.equal(validateInput('find_tools', { query: 'pdf' }), null);
+  assert.match(validateInput('find_tools', {}), /missing required field "query"/);
+  assert.match(validateInput('scroll_page', { direction: 'left' }), /must be one of/);
+  assert.match(validateInput('run_file_tool', { tool_id: 'x', file_ids: 'f1' }), /should be array/);
+  assert.match(validateInput('nope', {}), /Unknown tool/);
+});
+
+test('blank input gives blank output instead of an error', async () => {
+  assert.equal(await runTextTool(tool('json-format'), '   '), '');
+});

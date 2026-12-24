@@ -6,4 +6,4 @@ In case I am using Astra, STRICTLY before thinking or doing anything, give me a 
 there should be two options in the pop-up, Yes and No, If I hit the No button then immediately suspend the turn.
 
  
-aa
+aaa

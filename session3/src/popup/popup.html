@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Toolnest</title>
+<link rel="stylesheet" href="../shared/base.css"><link rel="stylesheet" href="popup.css"></head>
+<body>
+<header><img src="../icons/icon-32.png" width="22" height="22" alt=""><b>Toolnest</b><span class="grow"></span><span class="safe">● local</span></header>
+<input id="q" type="search" placeholder="Search tools…" aria-label="Search tools" autofocus>
+<div id="results"></div>
+<section id="page">
+  <h3>This page</h3>
+  <div class="grid">
+    <button data-act="agent" class="act primary">✦ Ask the agent</button>
+    <button data-act="shot" class="act">Screenshot</button>
+    <button data-act="qr" class="act">QR code</button>
+    <button data-act="links" class="act">Links → CSV</button>
+    <button data-act="text" class="act">Copy text</button>
+    <button data-act="seo" class="act">SEO check</button>
+  </div>
+  <div id="out"></div>
+</section>
+<section>
+  <h3>Quick tools</h3>
+  <div id="quick" class="chips"></div>
+</section>
+<footer><button id="open" class="btn">Open all tools ↗</button></footer>
+<script type="module" src="popup.js"></script>
+</body></html>

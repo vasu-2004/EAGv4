@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Toolnest agent</title>
+<link rel="stylesheet" href="../shared/base.css"><link rel="stylesheet" href="panel.css"></head>
+<body>
+<header>
+  <img src="../icons/icon-32.png" width="22" height="22" alt="">
+  <div class="title"><b>Toolnest agent</b><small id="model"></small></div>
+  <button id="workspace" class="btn ghost" title="Open all tools">▦</button>
+  <button id="new" class="btn ghost" title="New chat">＋</button>
+  <button id="gear" class="btn ghost" title="AI settings">⚙</button>
+</header>
+<div class="ctx"><span class="dot" style="--c:#14b8a6"></span><span id="tab"></span></div>
+<main id="log" aria-live="polite"></main>
+<footer>
+  <div id="attached"></div>
+  <div class="composer">
+    <button id="clip" class="btn ghost" title="Attach files (stay on this device)">📎</button>
+    <textarea id="input" rows="1" placeholder="Ask anything, or describe a task…"></textarea>
+    <button id="send" class="btn primary" title="Send">↑</button>
+    <button id="stop" class="btn" hidden title="Stop">■</button>
+  </div>
+  <input id="file" type="file" multiple hidden>
+</footer>
+<dialog id="settings"><div class="dlg-head"><b>AI settings</b><button id="close-settings" class="btn ghost">✕</button></div><div id="settings-body"></div></dialog>
+<script type="module" src="panel.js"></script>
+</body></html>
