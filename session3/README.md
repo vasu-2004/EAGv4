@@ -4,11 +4,13 @@ Toolnest is a Chrome extension (Manifest V3) with 76 everyday tools for images, 
 
 ## Install (developer mode)
 
-1. `npm install`
-2. `npm run release` (or `npm run build` for readable output). This writes the extension to `dist/`.
-3. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose `dist/`.
-
-Chrome 120 or later is required. To load a prebuilt copy, unzip `toolnest-1.0.0.zip` (in this folder) and load that folder.
+1. `cd session3`
+2. `npm install`
+3. `npm run build` (or `npm run release` for a minified build)
+4. Open `chrome://extensions`
+5. Turn on **Developer mode**
+6. Click **Load unpacked**
+7. Choose `session3/dist`
 
 ## Where things are
 
