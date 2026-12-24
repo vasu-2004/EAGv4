@@ -59,7 +59,7 @@ def main():
         page.reload()
         expect(page.locator('#reviewed')).to_have_text('1')
         assert not errors, errors
-        result={'browser':ctx.browser.version,'model_responses':'LIVE Vertex AI; no mocks',
+        result={'browser':ctx.browser.version,'model_responses':'LIVE configured Gemini provider (API key or Vertex ADC); no mocks',
                 'records':records,'study_and_reload':True,'page_errors':errors}
         (ROOT/'artifacts/live-browser-results.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
         print(json.dumps({**result,'records':[{k:v for k,v in r.items() if k not in ('raw','observations')} for r in records]}))

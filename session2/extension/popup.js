@@ -4,6 +4,24 @@ const tell = text => { $('status').textContent = text; };
 const schema = await (await fetch('schema.json')).json();
 const BRIDGE = 'http://127.0.0.1:8765';
 let deck = [], source = {url: '', title: 'Pasted passage'}, pending = null, controller = null, queue = [], writing = false;
+let modelsReady = false;
+async function loadModels() {
+  const response = await fetch(BRIDGE + '/models', {signal: AbortSignal.timeout(5000)});
+  if (response.status === 404) throw Error('Your local helper is an older version. Restart it from the updated session2 folder.');
+  if (!response.ok) throw Error('Could not load model configuration. Check models.local.json and restart the helper.');
+  const config = await response.json();
+  if (!Array.isArray(config.models) || !config.models.length || !config.models.some(m => m.id === config.default_model))
+    throw Error('The local helper returned an invalid model list.');
+  const select = $('model'), previous = select.value;
+  const options = config.models.map(m => {
+    if (typeof m.id !== 'string' || typeof m.label !== 'string') throw Error('Invalid model entry.');
+    const option = document.createElement('option'); option.value = m.id; option.textContent = m.label;
+    option.dataset.timeout = String(m.request_timeout_ms || 130000); return option;
+  });
+  select.replaceChildren(...options);
+  select.value = modelsReady && config.models.some(m => m.id === previous) ? previous : config.default_model;
+  modelsReady = true;
+}
 function add(parent, tag, text, click) {
   const node = document.createElement(tag); node.textContent = text;
   if (click) node.onclick = click;
@@ -75,14 +93,20 @@ function review() {
   }); reveal.className = 'primary';
 }
 $('search').oninput = render;
-$('passage').oninput = () => { source = {url:'',title:'Pasted passage'}; $('sourceHint').textContent = 'Edited passage · only this text is sent to Google.'; };
+$('passage').oninput = () => { source = {url:'',title:'Pasted passage'}; $('sourceHint').textContent = 'Edited passage · only this text is sent to your selected provider.'; };
 $('generate').onclick = async () => {
-  const passage = $('passage').value.trim(), count = Number($('cardCount').value), model = $('model').value;
+  const passage = $('passage').value.trim(), count = Number($('cardCount').value);
   if (passage.length < 20 || passage.length > 6000) return tell('Use a passage between 20 and 6,000 characters.');
+  if (!modelsReady) {
+    try { await loadModels(); }
+    catch (error) { return tell(error instanceof TypeError ? 'Start the local helper with start.ps1 first. Manual cards and study still work.' : error.message); }
+  }
+  const model = $('model').value;
   pending = null; $('preview').replaceChildren(); $('saveGenerated').hidden = true;
   $('generation').hidden = false; $('stream').textContent = ''; $('timing').textContent = ''; $('retryNotice').textContent = '';
   $('phase').textContent = 'Connecting…'; $('generate').disabled = true; $('expand').disabled = true; $('cancel').hidden = false;
-  controller = new AbortController(); const timer = setTimeout(() => controller?.abort(), 130000);
+  const timeout = Math.max(10000, Math.min(250000, Number($('model').selectedOptions[0]?.dataset.timeout) || 130000));
+  controller = new AbortController(); const timer = setTimeout(() => controller?.abort(), timeout);
   const capturedSource = {...source}; let complete = false;
   tell('Generating from your passage. Keep Recall open, or use ↗ to work in a tab before starting.');
   try {
@@ -98,7 +122,8 @@ $('generate').onclick = async () => {
         pending.forEach(c => cardNode($('preview'), c));
         $('saveGenerated').hidden = false; $('phase').textContent = '✓ Schema validated';
         const m = event.metrics;
-        $('timing').textContent = `${(m.latency_ms/1000).toFixed(2)}s · ${m.input_tokens + m.output_tokens} tokens · ${m.estimated_cost_usd == null ? 'cost unavailable' : '~$' + m.estimated_cost_usd.toFixed(6)}`;
+        const tokens = m.input_tokens == null || m.output_tokens == null ? 'tokens unavailable' : `${m.input_tokens + m.output_tokens} tokens`;
+        $('timing').textContent = `${(m.latency_ms/1000).toFixed(2)}s · ${tokens} · ${m.estimated_cost_usd == null ? 'cost unavailable' : '~$' + m.estimated_cost_usd.toFixed(6)}`;
         complete = true; tell('Validated cards are ready. Check the answers before saving.');
       }
     });
@@ -156,6 +181,8 @@ async function init() {
   if (new URLSearchParams(location.search).has('workspace')) document.body.classList.add('workspace');
   const stored = await chrome.storage.local.get({deck:[],theme:'light'});
   deck = stored.deck; document.documentElement.dataset.theme=stored.theme; render();
+  // A stopped helper must never prevent offline library and manual-card use.
+  loadModels().catch(() => { modelsReady = false; });
   let capture = (await chrome.storage.session.get('capture')).capture;
   if (capture) await chrome.storage.session.remove('capture');
   else {

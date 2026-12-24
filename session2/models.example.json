@@ -1,0 +1,43 @@
+{
+  "default_model": "my-gemini",
+  "models": [
+    {
+      "id": "my-gemini",
+      "label": "My Gemini model",
+      "provider": "gemini",
+      "model": "gemini-2.5-flash",
+      "auth": "api_key",
+      "api_key_env": "GEMINI_API_KEY",
+      "max_output_tokens": 2400
+    },
+    {
+      "id": "my-claude",
+      "label": "My Claude model",
+      "provider": "anthropic",
+      "model": "REPLACE_WITH_YOUR_CLAUDE_MODEL_ID",
+      "api_key_env": "ANTHROPIC_API_KEY",
+      "structured_output": "json_schema"
+    },
+    {
+      "id": "my-chat-model",
+      "label": "My chat-compatible model",
+      "provider": "openai_compatible",
+      "model": "REPLACE_WITH_YOUR_MODEL_ID",
+      "base_url": "https://api.openai.com/v1",
+      "api_key_env": "CUSTOM_API_KEY",
+      "structured_output": "json_schema",
+      "temperature": null,
+      "request_options": {"max_completion_tokens": 2400}
+    },
+    {
+      "id": "local-model",
+      "label": "Local model (no key)",
+      "provider": "openai_compatible",
+      "model": "REPLACE_WITH_YOUR_LOCAL_MODEL_ID",
+      "base_url": "http://127.0.0.1:1234/v1",
+      "api_key_env": null,
+      "structured_output": "prompt",
+      "include_usage": false
+    }
+  ]
+}

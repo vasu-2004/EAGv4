@@ -4,7 +4,7 @@
 
 | Layer | Actual execution | Result |
 |---|---|---|
-| Python pipeline/server | `python -m unittest discover -s tests -v` | 8 tests passed |
+| Python pipeline/server/config/providers/benchmark | `python -m unittest discover -s tests -v` | 21 tests passed |
 | JavaScript/schema/stream/source | `node --test tests/validation.test.mjs` | 4 tests passed |
 | Real unpacked extension | Playwright with Chromium 151.0.7922.34, headless, actual MV3 extension APIs | 15 checks passed |
 | Real delayed HTTP stream in Chromium | Controlled test server, fake model output, real network chunks | 4 checks passed |
@@ -66,3 +66,13 @@ The separate streaming test sends NDJSON events over real HTTP with 800 ms delay
 ## Version 2.0.2 token-removal correction
 
 The current files were found to contain the older 2.0.0 token screen. Removed the Connection section, token gate and Authorization header, and removed bridge bearer-token authentication. Generation now requires an extension Origin plus a fixed custom header and uses Google ADC. Old stored pairing values are discarded without changing the deck. Python and JavaScript checks were rerun; the Chromium UI test verifies no Connection tab is present.
+
+## Version 2.1 configurable API providers
+
+- Added Gemini API-key mode with no ADC requirement, retained automatic existing gcloud fallback, and added Anthropic Messages and OpenAI-compatible Chat Completions adapters. Model IDs, endpoints, temperature, output limits, model-specific parameters and optional prices come from JSON configuration.
+- The extension loads the model dropdown through `/models`. No key, environment variable value, endpoint or private request option is returned to the extension. There is still no Connection tab or pairing token.
+- New tests check API-key routing without ADC, existing ADC routing, arbitrary configured model IDs, invalid config and reserved-option rejection, secret-free public metadata/errors, both HTTP authentication formats, SSE text deltas, native schema payloads, keyless local servers, unknown usage/pricing, exact error-aware repair, only one retry, HTTP errors without retry and truncated-stream rejection. A benchmark report test verifies custom aliases and preservation of the original baseline.
+- `tests/provider_browser_test.py` runs actual Chromium through the production helper against local HTTP fixtures for Gemini's native API, Anthropic Messages, authenticated compatible chat and keyless compatible chat. All four model choices were loaded automatically, validated and saved, with no page errors. This uses real protocol/network/SDK code but explicitly **does not** verify real API-provider account access. Evidence: `artifacts/provider-browser-results.json`.
+- The existing UI regression test passed its 15 checks. Both real Gemini models were also regenerated through the updated helper using the existing working gcloud setup: visible streaming, two-card previews, saving, study and reload passed. The original submitted two-model baseline was preserved; it was not replaced with fixture or new-provider results.
+- No real Gemini API key, Anthropic key or compatible-provider key was supplied for this change. Those account paths are protocol-tested with fixtures; live use depends on the instructor's valid key, available model ID and quota. Do not claim arbitrary proprietary API compatibility.
+- Reproduce provider integration testing with the normal helper stopped: `python tests/provider_browser_test.py`. See PROVIDERS.md for instructor setup and supported configuration formats.

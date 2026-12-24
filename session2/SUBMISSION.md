@@ -17,3 +17,5 @@
 **Current completion status:** Implementation, local automated tests, the live two-model benchmark and end-to-end live Chromium generation are complete. Both models visibly streamed responses, validated previews and saved usable flashcards; study progress persisted after reload. Raw outputs and usage evidence are included. Video/YouTube and social posting are excluded at the user's request.
 
 **Usefulness:** Recall makes active recall a natural next step after reading, keeps the original context available and stores the study library on the learner's device. Manual study remains available without the AI service.
+
+**Instructor reproduction (v2.1):** A Gemini API key in local `.env` is sufficient, without gcloud setup. Alternatively choose Claude or an OpenAI-compatible endpoint and any available model ID through `models.local.json`. Keys never enter Chrome storage or the repository. The model dropdown and benchmark accept configured aliases, and missing pricing is reported as N/A. Provider adapters have controlled protocol and Chromium integration tests; the historical live Gemini/Vertex benchmark remains unchanged. See PROVIDERS.md.

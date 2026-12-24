@@ -44,3 +44,7 @@ The existing workspace uses Vertex AI with Google ADC. A browser extension canno
 - **Cost:** provider token usage multiplied by published rates, summed over both attempts when needed. It is an estimate, not a billing invoice.
 
 The checked-in live run completed after Google reauthentication. Flash scored 7/8 on task coverage and 8/8 first-pass validation. Flash-Lite scored 7/8 on task coverage, 7/8 first-pass validation and 8/8 final validation after one repair. The separate live Chromium test confirms both models visibly stream, validate and save through the actual extension. Fixture tests still provide controlled coverage of failures and cancellation and are not counted as model benchmarks.
+
+## Version 2.1 provider configuration
+
+`bridge/config.py` loads the selected JSON model list and key-variable names. `.env` supplies private keys; no key is sent to the extension. `bridge/providers.py` converts Gemini, Anthropic and compatible Chat Completions streams into one common chunk format. The existing engine validates every completed reply, handles one corrective retry and measures provider usage. The extension loads the safe `/models` catalog rather than maintaining a model allowlist. Gemini auto mode uses a key when supplied, otherwise the existing ADC path. Arbitrary model IDs work within the supported API protocols; unsupported proprietary APIs need an adapter. See PROVIDERS.md.

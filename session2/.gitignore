@@ -3,4 +3,7 @@
 __pycache__/
 *.pyc
 .env
+.env.*
+!.env.example
+models.local.json
 artifacts/browser-profile/

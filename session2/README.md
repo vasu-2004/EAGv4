@@ -1,77 +1,103 @@
-# Recall — turn web highlights into AI flashcards
+# Recall - AI flashcards from web highlights
 
-Session 2 upgrades the original Session 1 Recall extension with two Gemini models, real streaming, strict JSON schema validation and a single error-aware retry. No video or YouTube work is included, as requested.
+Highlight text on a webpage, generate flashcards, and study them later. Recall streams the AI response, validates the JSON, and retries once with the error message if validation fails.
 
-**Current verification:** the unpacked extension runs in real Chromium with live Gemini Flash and Flash-Lite. Both streamed visible partial output, produced validated previews, saved cards and supported study with reload persistence. The live baseline completed: both models passed 7/8 task-coverage checks and 8/8 final validation checks. Fixture screenshots remain separately labeled. See [testing](TESTING.md) and [baseline results](evaluation/RESULTS.md).
+## What you need
 
-## Install and run (Windows)
+- Chrome or Edge.
+- Python 3.11 or newer installed on your computer.
+- Your own Gemini API key with access to the selected model. Get one from [Google AI Studio](https://aistudio.google.com/apikey). Provider charges may apply.
 
-Prerequisites: Chrome/Chromium, Python 3.11+, Google Cloud CLI, and a Google Cloud project with Vertex AI enabled, access to the chosen models, and billing. Model calls may incur token charges; the extension itself has no subscription.
+**The Gemini API-key setup below does not require gcloud.** Claude and other supported providers are explained further down.
 
-1. Extract the full source ZIP, or use this `session2` folder. Do not move it after loading the extension without reloading its new location.
-2. Authenticate in a terminal: `gcloud auth application-default login`. Complete Google's browser sign-in; never put passwords, access tokens or service-account keys in the source code.
-3. If ADC cannot detect your project, set `$env:MODEL_PROJECT_ID = 'your-project-id'` in that terminal.
-4. Run `powershell -ExecutionPolicy Bypass -File .\start.ps1`. This creates a local Python environment, installs the bridge requirements and starts the server on `127.0.0.1:8765`. Leave the terminal running. Alternatively install requirements yourself and run `python -m uvicorn bridge.server:app --host 127.0.0.1 --port 8765`.
-5. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the `extension` folder containing `manifest.json`. For the extension-only ZIP, extract it and select its root folder. Chrome's Load unpacked does not accept the ZIP itself.
-6. Open Recall. Version 2.0.2 automatically uses the running local helper and your gcloud Application Default Credentials. No Connection tab or token setup is needed.
-7. Highlight a passage on a regular webpage and open Recall. Choose a model and card count, then **Generate flashcards**. Or right-click the highlight → **Make flashcards with Recall** to open a persistent tab. The tab is recommended for longer sessions.
-8. Watch JSON arrive, inspect the validated preview and source quotations, then save. Library supports search, JSON backups and Markdown export. Study supports answer reveal, Again, and Got it scheduling.
+## 1. Open the project folder
 
-Only the selected/pasted passage goes to Google when you press Generate. Full webpages, browsing history, existing cards and source URLs are not sent. Manual cards, search and study work offline. Keep the popup open during generation: closing it ends the UI request; use the tab option before starting. Cancellation stops receiving output but a provider request already underway may still finish and be billed.
+Download and extract the repository or the **complete source ZIP**. Open the `session2` folder, or `Recall-session2` if you extracted the source ZIP.
 
-## What changed from Session 1
+This folder should contain `start.ps1`, `.env.example`, and the `extension` folder.
 
-- Retained the original icons, Manifest V3 architecture, local `deck` storage format, activeTab capture approach and source-text fragment helper. The original ZIP is untouched in `../session1`; extracted originals are in `original/Recall`.
-- Added Gemini 2.5 Flash and Flash-Lite through a credential-protecting local Vertex AI bridge.
-- Streamed newline-delimited JSON events; live raw JSON is visible before final validation. Pending text is never saved as a card.
-- Added a shared JSON Schema, independent server/client validation, quote grounding, exact card count, duplicate-question rejection and precisely one validation retry with the error message.
-- Added a clean interface, dark mode, preview-before-save, right-click capture, subjects/tags, due-card dashboard, simple spaced repetition, local review counts, JSON import/export and editable manual answers.
-- Fixed source navigation for paraphrased AI answers by using exact evidence, and prevented unsupported URLs from becoming links. Imported data is validated before any cards are saved; rendering uses text nodes rather than model HTML.
+On Windows, open this folder in File Explorer, type `powershell` in the address bar, and press Enter. Run the following commands in that terminal.
 
-Study scheduling is deliberately simple: Got it advances to 1, 3, 7 and 14 days; Again resets the interval and requeues the card. It is not FSRS or SM-2. Import deduplicates by question + answer and resets schedules for newly imported cards.
+## 2. Add your Gemini API key
 
-## Run the evaluation
+For first-time setup, run:
 
-From this folder, with valid ADC:
+```powershell
+Copy-Item .env.example .env
+notepad .env
+```
+
+If `.env` already exists, open it instead of copying over it.
+
+In Notepad, fill in this line with your own key, then save and close the file:
+
+```dotenv
+GEMINI_API_KEY=your_key_here
+```
+
+Keep `.env` private. Do not upload it to GitHub or enter the key in the extension.
+
+## 3. Start the local helper
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1
+```
+
+The first run installs the Python requirements. Wait until you see that the server is running at `http://127.0.0.1:8765`.
+
+**Keep this terminal open while using AI generation.** For future use, run this same command; you do not need to repeat the key setup. Saved cards and manual study work without the helper.
+
+## 4. Load the extension
+
+1. In Chrome, open `chrome://extensions`. In Edge, open `edge://extensions`.
+2. Turn on **Developer mode**.
+3. Click **Load unpacked**.
+4. Select the project's **extension** folder containing `manifest.json`.
+5. Pin Recall using the browser's Extensions menu.
+
+If Recall is already installed from this folder, click **Reload** instead. The current version is **2.1.0**. There is no Connection tab or pairing token.
+
+## 5. Make and study flashcards
+
+1. Open a regular webpage and highlight a passage, then click Recall. You can also paste text directly.
+2. Select a model and the number of cards, then click **Generate flashcards**.
+3. Watch the response stream. Once validation passes, check the answers and source quotations.
+4. Click **Save to my library**.
+5. Open **Study**, reveal an answer, and choose **Again** or **Got it**.
+
+Keep the popup open during generation, or use the expand button **before generating** to work in a tab. Your cards are stored locally; only your selected passage and generation instructions are sent to the chosen provider.
+
+## Use a different model or key
+
+- For the default Gemini models, changing `GEMINI_API_KEY` in `.env` is enough.
+- For another model/provider, copy `models.example.json` to `models.local.json`. Set your model ID, provider and endpoint as needed, keep the entries you want, and set `default_model` to one of their IDs. Put the corresponding key in `.env`.
+- Restart the helper after changing a key. Reopen Recall after changing the model list; it loads the configured models automatically.
+
+Supported options are **Gemini, Vertex/gcloud, Claude, and OpenAI-compatible streaming chat APIs**, including compatible local servers. A model must be accessible to your key and support the selected API format.
+
+See [PROVIDERS.md](PROVIDERS.md) for copyable configuration examples. Existing gcloud users can leave the Gemini key empty and continue using `gcloud auth application-default login`.
+
+## Results and reproduction
+
+The original eight-task comparison for each Gemini model is in [evaluation/RESULTS.md](evaluation/RESULTS.md), with [raw results](evaluation/results.json).
+
+To rerun the baseline, open a second terminal in this folder while the helper is running:
 
 ```powershell
 .venv/Scripts/python.exe -m evaluation.run
 ```
 
-This makes 16 baseline tasks (8 per model), with at most one additional model call for each validation failure. Read `evaluation/RESULTS.md` for the short table and definitions; `evaluation/results.json` records outputs, usage, errors and attempt histories. `evaluation/tasks.json` contains the fixed inputs and coverage criteria. The benchmark uses exactly the same `bridge.engine.generate` function as the extension.
+This tests the first two configured models. New results go to `evaluation/runs/<timestamp>/`, preserving the original results. Missing usage or configured pricing is reported as N/A. Custom-model benchmark commands are in [PROVIDERS.md](PROVIDERS.md).
 
-Two different Gemini models satisfy the two-model comparison; a Claude account is not required. Model availability can change. If either is unavailable on your project, update the allowlist, UI and pricing together and rerun the entire baseline before making a comparison claim.
+## Quick fixes
 
-## Tests
+| Problem | What to do |
+|---|---|
+| Cannot reach the helper | Run `start.ps1` and keep its terminal open. |
+| Missing or rejected API key | Check `.env`, key access and provider quota, then restart the helper. |
+| Model unavailable | Configure an available model ID using [PROVIDERS.md](PROVIDERS.md). |
+| Old model list or Connection tab | Restart the updated helper, reload Recall at the browser's extensions page, and close/reopen any Recall tabs. Confirm version 2.1.0 and the correct extension folder. |
+| Port 8765 already in use | Stop the previous Recall helper with Ctrl+C before starting another copy. |
+| Cannot capture text | Use a normal webpage, or paste the passage directly into Recall. |
 
-```powershell
-python -m unittest discover -s tests -v
-node --test tests/validation.test.mjs
-python -m pip install playwright
-python -m playwright install chromium
-python tests/browser_test.py
-```
-
-`browser_test.py` needs the production bridge running. `streaming_browser_test.py` needs it stopped because the test temporarily owns port 8765 with an explicitly fake model stream. Browser tests use `RECALL_CHROMIUM_PATH` if set; otherwise Playwright's installed Chromium. Node 22+ is used only for tests, not the extension. Tested dependency versions are in `requirements-tested.txt`.
-
-For an actual provider integration check, run `python tests/live_browser_test.py` with the production bridge running and valid ADC. It makes two billable tasks, one per model, verifies visible intermediate output, saves generated cards, reviews one and checks persistence. Evidence is in `artifacts/live-browser-results.json` and `artifacts/live-gemini-*.png`.
-
-## Permissions and data
-
-- `activeTab` + `scripting`: read selected text only after opening Recall on that tab. Restricted Chrome pages and the Chrome Web Store may reject capture; paste text instead.
-- `storage`: local cards/theme and short-lived capture handoff.
-- `contextMenus`: selection → Recall action.
-- Host access to `http://127.0.0.1/*`: the local bridge; the extension CSP restricts connections to port 8765. Chrome host permission patterns cannot constrain ports.
-- No broad website access, telemetry, externally hosted scripts, API key in the extension or cloud sync.
-
-The bridge binds only to loopback, checks Host and Origin, requires an extension Origin plus the Recall custom header for generation, and validates input limits. No pairing token is needed. Google credentials stay in the desktop ADC store. The helper must be running. Use `gcloud auth application-default login` for Google authentication; CLI-only `gcloud auth login` does not configure ADC.
-
-Use one Recall workspace at a time when editing a deck: concurrent storage writes across multiple tabs are not transactionally merged. Export JSON regularly. A different unpacked extension path may produce a different Chrome extension ID/storage area; preserve your old installation and export before migrating. Existing Session 1 cards under the same extension ID are readable with default study metadata.
-
-## Files to submit
-
-- `Recall-session2-extension.zip`: installable unpacked extension archive.
-- `Recall-session2-source.zip`: extension, bridge, tests, evaluation, docs and browser evidence, excluding secrets and runtime dependencies.
-- [Submission write-up](SUBMISSION.md), [code explanation](HOW_IT_WORKS.md), [testing report](TESTING.md), and [results table](evaluation/RESULTS.md).
-
-The live model comparison is complete. Google credentials may require periodic reauthentication on future runs. No YouTube link is claimed.
+For code details, see [HOW_IT_WORKS.md](HOW_IT_WORKS.md). For tests and the distinction between live-provider evidence and fixture tests, see [TESTING.md](TESTING.md).

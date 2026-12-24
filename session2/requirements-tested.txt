@@ -6,3 +6,5 @@ uvicorn==0.38.0
 jsonschema==4.26.0
 httpx==0.28.1
 playwright==1.66.0
+python-dotenv==1.2.2
+tzdata==2026.3

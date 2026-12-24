@@ -7,9 +7,9 @@
 <p id="status" role="status" aria-live="polite"></p>
 <main>
 <section id="create" class="view">
-<div class="heading"><div><p class="eyebrow">FROM HIGHLIGHT TO INSIGHT</p><h1>Make it memorable.</h1></div><span class="pill">Gemini + Recall</span></div>
+<div class="heading"><div><p class="eyebrow">FROM HIGHLIGHT TO INSIGHT</p><h1>Make it memorable.</h1></div><span class="pill">AI + Recall</span></div>
 <label for="passage">Your source passage</label><textarea id="passage" rows="5" maxlength="6000" placeholder="Highlight text on a webpage, then open Recall. Or paste a passage here."></textarea>
-<p class="hint" id="sourceHint">Paste 20–6,000 characters. Only this passage is sent to Google when you generate.</p>
+<p class="hint" id="sourceHint">Paste 20–6,000 characters. Only this passage is sent to your selected provider when you generate.</p>
 <div class="row"><div class="grow"><label for="model">Model</label><select id="model"><option value="gemini-2.5-flash">Gemini 2.5 Flash</option><option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite</option></select></div><div><label for="cardCount">Cards</label><select id="cardCount"><option>1</option><option selected>2</option><option>3</option></select></div></div>
 <div class="row actions"><button id="generate" class="primary grow">✦ Generate flashcards</button><button id="cancel" hidden>Stop</button></div>
 <section id="generation" hidden><div class="row"><span id="phase" class="pill">Connecting…</span><span id="timing" class="hint"></span></div><pre id="stream" aria-label="Live JSON response" tabindex="0"></pre><p id="retryNotice" class="hint"></p><div id="preview"></div><button id="saveGenerated" class="primary" hidden>Save to my library</button></section>

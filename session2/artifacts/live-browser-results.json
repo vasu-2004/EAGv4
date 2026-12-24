@@ -7,33 +7,33 @@
       "validated": true,
       "preview_cards": 2,
       "intermediate_stream_visible": true,
-      "ui_metrics": "8.60s \u00b7 356 tokens \u00b7 ~$0.000454",
-      "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"What do mitochondria produce through cellular respiration?\",\n      \"answer\": \"Mitochondria produce ATP through cellular respiration.\",\n      \"evidence\": \"Mitochondria produce ATP through cellular respiration.\",\n      \"subject\": \"Biology\",\n      \"tags\": [\"Mitochondria\", \"ATP\", \"Cellular Respiration\"]\n    },\n    {\n      \"question\": \"What does ATP supply energy for?\",\n      \"answer\": \"ATP supplies energy for cellular processes.\",\n      \"evidence\": \"ATP supplies energy for cellular processes.\",\n      \"subject\": \"Biology\",\n      \"tags\": [\"ATP\", \"Energy\", \"Cellular Processes\"]\n    }\n  ]\n}",
+      "ui_metrics": "6.00s \u00b7 562 tokens \u00b7 ~$0.000428",
+      "raw": "{\"cards\": [{\"question\": \"What do mitochondria produce through cellular respiration?\", \"answer\": \"Mitochondria produce ATP through cellular respiration.\", \"evidence\": \"Mitochondria produce ATP through cellular respiration.\", \"subject\": \"Biology\", \"tags\": [\"Mitochondria\", \"ATP\", \"Cellular Respiration\"]}, {\"question\": \"What is the function of ATP?\", \"answer\": \"ATP supplies energy for cellular processes.\", \"evidence\": \"ATP supplies energy for cellular processes.\", \"subject\": \"Biology\", \"tags\": [\"ATP\", \"Cellular Processes\", \"Energy\"]}]}",
       "observations": [
         {
-          "length": 36,
+          "length": 32,
           "phase": "Streaming \u00b7 attempt 1/2",
-          "time": 10140.700000017881
+          "time": 6075.70000000298
         },
         {
-          "length": 119,
+          "length": 153,
           "phase": "Streaming \u00b7 attempt 1/2",
-          "time": 10186.300000011921
+          "time": 6138
         },
         {
-          "length": 296,
+          "length": 291,
           "phase": "Streaming \u00b7 attempt 1/2",
-          "time": 10294.90000000596
+          "time": 6241.20000000298
         },
         {
-          "length": 437,
+          "length": 442,
           "phase": "Streaming \u00b7 attempt 1/2",
-          "time": 10445.90000000596
+          "time": 6320.9000000059605
         },
         {
-          "length": 629,
+          "length": 537,
           "phase": "Streaming \u00b7 attempt 1/2",
-          "time": 10603.90000000596
+          "time": 6402
         }
       ],
       "saved_deck_size": 2
@@ -43,38 +43,38 @@
       "validated": true,
       "preview_cards": 2,
       "intermediate_stream_visible": true,
-      "ui_metrics": "1.32s \u00b7 357 tokens \u00b7 ~$0.000083",
-      "raw": "{\n  \"cards\": [\n    {\n      \"question\": \"What is the primary function of mitochondria?\",\n      \"answer\": \"Mitochondria produce ATP through cellular respiration.\",\n      \"evidence\": \"Mitochondria produce ATP through cellular respiration.\",\n      \"subject\": \"Cell Biology\",\n      \"tags\": [\"mitochondria\", \"ATP\", \"cellular respiration\"]\n    },\n    {\n      \"question\": \"What is the role of ATP in cells?\",\n      \"answer\": \"ATP supplies energy for cellular processes.\",\n      \"evidence\": \"ATP supplies energy for cellular processes.\",\n      \"subject\": \"Cell Biology\",\n      \"tags\": [\"ATP\", \"energy\", \"cellular processes\"]\n    }\n  ]\n}",
+      "ui_metrics": "1.11s \u00b7 555 tokens \u00b7 ~$0.000089",
+      "raw": "{\"cards\": [{\"question\": \"What is the primary function of mitochondria?\", \"answer\": \"Mitochondria produce ATP through cellular respiration.\", \"evidence\": \"Mitochondria produce ATP through cellular respiration.\", \"subject\": \"Mitochondria\", \"tags\": [\"ATP\", \"cellular respiration\"]}, {\"question\": \"What is the role of ATP in cells?\", \"answer\": \"ATP supplies energy for cellular processes.\", \"evidence\": \"ATP supplies energy for cellular processes.\", \"subject\": \"ATP\", \"tags\": [\"energy\", \"cellular processes\"]}]}",
       "observations": [
         {
           "length": 0,
           "phase": "Connecting\u2026",
-          "time": 11433.800000011921
+          "time": 7111.9000000059605
         },
         {
-          "length": 103,
+          "length": 36,
           "phase": "Streaming \u00b7 attempt 1/2",
-          "time": 12757
+          "time": 7922.30000000447
         },
         {
-          "length": 268,
+          "length": 140,
           "phase": "Streaming \u00b7 attempt 1/2",
-          "time": 12758.800000011921
+          "time": 7953.4000000059605
         },
         {
-          "length": 381,
+          "length": 298,
           "phase": "Streaming \u00b7 attempt 1/2",
-          "time": 12760
+          "time": 8019
         },
         {
-          "length": 595,
+          "length": 461,
           "phase": "Streaming \u00b7 attempt 1/2",
-          "time": 12760.90000000596
+          "time": 8107.80000000447
         },
         {
-          "length": 627,
+          "length": 507,
           "phase": "Streaming \u00b7 attempt 1/2",
-          "time": 12762.100000023842
+          "time": 8153.10000000149
         }
       ],
       "saved_deck_size": 4
