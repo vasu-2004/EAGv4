@@ -1,7 +1,7 @@
 // Persistent preferences in chrome.storage.local (falls back to localStorage outside the extension).
 const DEFAULTS = {
   theme: 'auto', favorites: ['image-compress', 'pdf-merge', 'json-format'], recent: [],
-  ai: { provider: 'claude', claudeModel: 'claude-opus-5-6', effort: 'medium', ollamaUrl: 'http://localhost:11434', ollamaModel: 'qwen3:8b', autoApproveActions: false },
+  ai: { provider: 'claude', claudeModel: 'claude-opus-5-6', effort: 'medium', ollamaUrl: 'http://localhost:11434', ollamaModel: 'qwen3:8b', bridgeModel: '', bridgeLabel: '', autoApproveActions: false },
 };
 const hasChrome = () => typeof chrome !== 'undefined' && chrome.storage?.local;
 export async function getSettings() {

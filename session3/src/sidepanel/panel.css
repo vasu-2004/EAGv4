@@ -15,18 +15,42 @@ header .btn { padding: 4px 8px; font-size: 15px; }
 .msg.assistant table { border-collapse: collapse; } .msg.assistant td, .msg.assistant th { border: 1px solid var(--line); padding: 3px 6px; }
 .msg.error { color: var(--err); background: color-mix(in srgb, var(--err) 10%, transparent); padding: 8px 10px; border-radius: 8px; }
 .msg.note { color: var(--muted); font-size: 12px; }
-.tool { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 12px; }
-.tool summary { padding: 6px 10px; cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
-.tool summary::before { content: '✓'; color: var(--ok); font-weight: 700; }
-.tool.failed summary::before { content: '!'; color: var(--err); }
-.tool.running summary::before { content: none; }
-.tool pre { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); font: 11px/1.45 var(--mono); white-space: pre-wrap; max-height: 220px; overflow: auto; color: var(--muted); }
-.spin { width: 11px; height: 11px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; display: none; }
-.tool.running .spin { display: inline-block; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.thinking { font-size: 12px; color: var(--muted); }
-.thinking summary { cursor: pointer; }
-.thinking div { white-space: pre-wrap; padding: 6px 0 0 12px; border-left: 2px solid var(--line); margin-top: 4px; }
+/* Timeline of the agent's steps: a dot per step, joined by a line. */
+.step { position: relative; padding-left: 20px; }
+.step::before { content: ''; position: absolute; left: 3px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--muted)); z-index: 1; }
+.step:has(+ .step)::after { content: ''; position: absolute; left: 6.5px; top: 18px; bottom: -14px; width: 1px; background: var(--line); }
+.step[data-state=done] { --c: var(--ok); }
+.step[data-state=failed] { --c: var(--err); }
+.step[data-state=waiting], .step[data-state=declined], .step[data-state=stopped] { --c: var(--warn); }
+.step[data-state=running] { --c: var(--accent); }
+.step[data-state=running]::before { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .step[data-state=running]::before { animation: none; } }
+.step summary { cursor: pointer; list-style: none; border-radius: 4px; }
+.step summary::-webkit-details-marker { display: none; }
+.tool summary { display: flex; align-items: flex-start; gap: 8px; }
+.tool .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tool .fn { color: var(--muted); font: 12px var(--mono); margin-right: 3px; }
+.tool .what b { font-weight: 600; }
+.count { color: var(--muted); font-size: 12px; line-height: 20px; white-space: nowrap; flex: none; }
+.tool .count:not(:empty)::after { content: '›'; display: inline-block; margin-left: 6px; font-size: 15px; line-height: 1; transition: transform .15s; }
+.tool details[open] .count::after { transform: rotate(90deg); }
+.tool summary:hover .count { color: var(--ink); }
+.badge { flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: 6px; color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); }
+.badge[hidden] { display: none; }
+.io { margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 8px 10px; }
+.io h4 { margin: 0 0 3px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.io pre { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+.io pre + h4 { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.step .confirm { margin-top: 6px; } .step .confirm.settled { border: 0; background: none; padding: 0; }
+#working { display: flex; justify-content: space-between; color: var(--muted); }
+#working > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thinking { color: var(--muted); }
+.thinking summary::after { content: '›'; display: inline-block; margin-left: 6px; }
+.thinking[open] summary::after { transform: rotate(90deg); }
+.thinking div { white-space: pre-wrap; font-size: 12px; margin-top: 4px; }
+.run-foot { display: flex; align-items: center; gap: 10px; justify-content: space-between; color: var(--muted); font-size: 11.5px; border-top: 1px solid var(--line); padding-top: 8px; }
+.run-foot .btn { flex: none; color: var(--ink); }
 .files { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .file-chip { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 6px 10px 6px 6px; cursor: pointer; text-align: left; color: var(--ink); }
 .file-chip:hover { border-color: var(--accent); }
@@ -45,8 +69,12 @@ header .btn { padding: 4px 8px; font-size: 15px; }
 footer { border-top: 1px solid var(--line); padding: 8px 10px 10px; background: var(--panel); }
 #attached { display: flex; flex-wrap: wrap; gap: 6px; }
 #attached:not(:empty) { margin-bottom: 6px; }
-.att { display: inline-flex; align-items: center; gap: 4px; background: var(--soft); border-radius: 6px; padding: 2px 4px 2px 8px; font-size: 12px; max-width: 100%; }
-.att .x { border: 0; background: none; cursor: pointer; color: var(--muted); }
+.att { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 5px; font-size: 12px; max-width: 100%; min-width: 0; }
+.att img, .att .ext { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--soft); display: grid; place-items: center; font-size: 10px; font-weight: 700; color: var(--muted); flex: none; }
+.att > span:not(.ext) { display: flex; flex-direction: column; min-width: 0; max-width: 150px; }
+.att b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .att small { color: var(--muted); font-size: 11px; }
+.att .x { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 4px 6px; } .att .x:hover { color: var(--ink); }
+#attached { max-height: 180px; overflow-y: auto; }
 .composer { display: flex; align-items: flex-end; gap: 6px; border: 1px solid var(--line); border-radius: 12px; padding: 4px; background: var(--bg); }
 .composer:focus-within { border-color: var(--accent); }
 #input { border: 0; background: transparent; resize: none; font: inherit; padding: 7px 4px; max-height: 200px; }

@@ -66,7 +66,8 @@ export const FILE_TOOLS = [
 
   // ---------------- PDF ----------------
   { id: 'pdf-merge', name: 'Merge PDF', cat: 'pdf', desc: 'Combine PDFs (and images) into one document. Reorder with the arrows.', tags: 'combine join append', accept: '.pdf,application/pdf,image/*', multiple: true, reorder: true,
-    process: async files => { if (files.length < 2) throw new Error('Add at least two files to merge.'); const blob = await PDF.merge(files); return [{ blob, name: 'merged.pdf', note: `${await PDF.pageCount(blob)} pages` }]; } },
+    options: [opt('imagePage', 'Page size for images', 'select', 'A4', { choices: [['A4', 'A4'], ['Letter', 'US Letter'], ['fit', 'Fit to image']] })],
+    process: async (files, o) => { if (files.length < 2) throw new Error('Add at least two files to merge.'); const blob = await PDF.merge(files, { imagePage: o.imagePage }); return [{ blob, name: 'merged.pdf', note: `${await PDF.pageCount(blob)} pages` }]; } },
   { id: 'pdf-split', name: 'Split PDF', cat: 'pdf', desc: 'Split into single pages, chunks of N pages, or custom groups.', tags: 'separate pages divide', accept: '.pdf,application/pdf',
     options: [opt('mode', 'Split', 'select', 'each', { choices: [['each', 'Every page'], ['every', 'Every N pages'], ['groups', 'Custom groups']] }), opt('n', 'N pages', 'number', 2), opt('groups', 'Groups (separate with ;)', 'text', '1-3; 4-')],
     process: async ([f], o) => { const mode = o.mode === 'every' ? `every:${Math.max(1, +o.n || 1)}` : o.mode === 'groups' ? o.groups : 'each'; return (await PDF.split(f, mode)).map(x => ({ blob: x.blob, name: pdfName(f, `-p${x.pages[0]}${x.pages.length > 1 ? '-' + x.pages.at(-1) : ''}`), note: `${x.pages.length} page${x.pages.length > 1 ? 's' : ''}` })); } },

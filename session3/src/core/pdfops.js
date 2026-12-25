@@ -44,13 +44,13 @@ export function parseRanges(spec, total) {
 
 export async function pageCount(blob) { return (await load(blob)).getPageCount(); }
 
-export async function merge(blobs) {
+export async function merge(blobs, { imagePage = 'fit' } = {}) {
   const doc = await PDFDocument.create();
   for (const b of blobs) {
     if (b.type === PDF || /\.pdf$/i.test(b.name || '')) {
       const src = await load(b);
       for (const p of await doc.copyPages(src, src.getPageIndices())) doc.addPage(p);
-    } else await addImagePage(doc, b, { pageSize: 'fit', margin: 0 });
+    } else await addImagePage(doc, b, { pageSize: imagePage, margin: imagePage === 'fit' ? 0 : 24 });
   }
   return out(await doc.save());
 }

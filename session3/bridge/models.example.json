@@ -1,0 +1,38 @@
+{
+  "default_model": "my-gemini",
+  "models": [
+    {
+      "id": "my-gemini",
+      "label": "My Gemini model (API key)",
+      "provider": "gemini",
+      "model": "gemini-2.5-flash",
+      "api_key_env": "GEMINI_API_KEY"
+    },
+    {
+      "id": "my-vertex",
+      "label": "My Vertex model (gcloud sign-in)",
+      "provider": "vertex",
+      "model": "gemini-2.5-flash",
+      "project": "REPLACE_WITH_YOUR_GCP_PROJECT",
+      "location": "global"
+    },
+    {
+      "id": "my-chat-model",
+      "label": "My OpenAI-compatible model",
+      "provider": "openai_compatible",
+      "model": "REPLACE_WITH_YOUR_MODEL_ID",
+      "base_url": "https://api.openai.com/v1",
+      "api_key_env": "CUSTOM_API_KEY",
+      "temperature": null,
+      "request_options": { "max_completion_tokens": 8192 }
+    },
+    {
+      "id": "my-local-model",
+      "label": "My local server (no key)",
+      "provider": "openai_compatible",
+      "model": "REPLACE_WITH_YOUR_LOCAL_MODEL_ID",
+      "base_url": "http://127.0.0.1:1234/v1",
+      "vision": false
+    }
+  ]
+}

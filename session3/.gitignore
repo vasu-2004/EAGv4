@@ -1,2 +1,7 @@
 node_modules/
 dist/
+__pycache__/
+bridge/.venv/
+bridge/.host/
+bridge/.env
+bridge/models.local.json

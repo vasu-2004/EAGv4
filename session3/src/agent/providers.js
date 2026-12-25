@@ -1,5 +1,5 @@
 // Model back-ends for the agent. Each keeps its own conversation history and exposes:
-//   addUser(text), step({ onText, onThinking, signal }) → { toolCalls:[{id,name,input}], stop, note }, addToolResults(results)
+//   addUser(text, images:[{media_type, data}]), canSeeImages(), step({ onText, onThinking, signal }) → { toolCalls:[{id,name,input}], stop, note, usage: {input, output, cached, thinking} or null }, addToolResults(results)
 import Anthropic from '@anthropic-ai/sdk';
 import { AGENT_TOOLS, validateInput } from './tools.js';
 
@@ -18,7 +18,10 @@ export class ClaudeProvider {
     this.tools = AGENT_TOOLS.map(t => ({ name: t.name, description: t.description, input_schema: t.input_schema, eager_input_streaming: true }));
   }
   get label() { return CLAUDE_MODELS.find(m => m[0] === this.model)?.[1] || this.model; }
-  addUser(text) { this.messages.push({ role: 'user', content: text }); }
+  async canSeeImages() { return true; }
+  addUser(text, images = []) {
+    this.messages.push({ role: 'user', content: images.length ? [...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.media_type, data: i.data } })), { type: 'text', text }] : text });
+  }
   addToolResults(results) {
     this.messages.push({ role: 'user', content: results.map(r => ({
       type: 'tool_result', tool_use_id: r.id, is_error: !!r.isError,
@@ -45,6 +48,11 @@ export class ClaudeProvider {
       throw friendlyClaudeError(e);
     }
     this.messages.push({ role: 'assistant', content: msg.content }); // keep thinking/fallback blocks unchanged
+    const u = msg.usage, cached = u.cache_read_input_tokens || 0; // Claude counts cached input separately; add it back
+    const usage = { input: u.input_tokens + cached + (u.cache_creation_input_tokens || 0), output: u.output_tokens, cached, thinking: u.output_tokens_details?.thinking_tokens || 0 };
+    return { ...this.outcome(msg), usage };
+  }
+  outcome(msg) {
     switch (msg.stop_reason) {
       case 'tool_use': return { stop: 'tool_use', toolCalls: msg.content.filter(b => b.type === 'tool_use').map(b => ({ id: b.id, name: b.name, input: b.input, invalid: validateInput(b.name, b.input) })) };
       case 'pause_turn': return { stop: 'pause', toolCalls: [] };
@@ -70,12 +78,16 @@ function friendlyClaudeError(e) {
 // ---------------- Ollama (local models on your computer) ----------------
 export class OllamaProvider {
   constructor({ url = 'http://localhost:11434', model = 'qwen3:8b', system }) {
-    this.url = url.replace(/\/+$/, ''); this.model = model;
+    this.url = url.replace(/\/+$/, ''); this.model = model; this.system = system;
     this.messages = [{ role: 'system', content: system }];
     this.tools = AGENT_TOOLS.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }));
   }
   get label() { return `Ollama · ${this.model}`; }
-  addUser(text) { this.messages.push({ role: 'user', content: text }); }
+  async canSeeImages() {
+    try { const r = await fetch(this.url + '/api/show', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: this.model }) }); return !!(await r.json()).capabilities?.includes('vision'); }
+    catch { return false; }
+  }
+  addUser(text, images = []) { this.messages.push({ role: 'user', content: text, ...(images.length ? { images: images.map(i => i.data) } : {}) }); }
   addToolResults(results) { for (const r of results) this.messages.push({ role: 'tool', tool_name: r.name, content: r.text.slice(0, 24000) }); }
   async step({ onText, signal }) {
     let res;
@@ -83,7 +95,7 @@ export class OllamaProvider {
     catch (e) { if (e.name === 'AbortError') throw Object.assign(new Error('Stopped.'), { aborted: true }); throw new Error(`Could not reach Ollama at ${this.url}. Is it running? Start it with OLLAMA_ORIGINS="chrome-extension://*" so the extension may connect.`); }
     if (res.status === 403) throw new Error('Ollama refused the extension. Restart Ollama with OLLAMA_ORIGINS="chrome-extension://*".');
     if (!res.ok) throw new Error(`Ollama error ${res.status}: ${(await res.text()).slice(0, 200)}`);
-    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '', content = ''; const calls = [];
+    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '', content = '', usage = null; const calls = [];
     for (;;) {
       const { value, done } = await reader.read(); if (done) break;
       buf += dec.decode(value, { stream: true });
@@ -92,11 +104,80 @@ export class OllamaProvider {
         const ev = JSON.parse(line); if (ev.error) throw new Error('Ollama: ' + ev.error);
         if (ev.message?.content) { content += ev.message.content; onText?.(ev.message.content); }
         for (const c of ev.message?.tool_calls || []) calls.push(c);
+        if (ev.done && ev.eval_count != null) usage = { input: ev.prompt_eval_count || 0, output: ev.eval_count, cached: 0, thinking: 0 };
       }
     }
     this.messages.push({ role: 'assistant', content, tool_calls: calls.length ? calls : undefined });
     const toolCalls = calls.map((c, n) => { const input = typeof c.function.arguments === 'string' ? safeJSON(c.function.arguments) : c.function.arguments; return { id: 'call_' + n, name: c.function.name, input, invalid: validateInput(c.function.name, input) }; });
-    return { stop: toolCalls.length ? 'tool_use' : 'end', toolCalls };
+    return { stop: toolCalls.length ? 'tool_use' : 'end', toolCalls, usage };
+  }
+}
+
+// ---------------- Gemini, Vertex AI or your own model, through the local helper (bridge/) ----------------
+// Chrome starts the helper on demand (native messaging). It holds the API key or Google sign-in, so the extension never sees them.
+const HELPER = 'com.toolnest.helper';
+let port = null, seq = 0; const pending = new Map(); // request number (rid) → { onMessage, reject }
+function helperError(why = '') {
+  if (/not found|forbidden/i.test(why)) return new Error('The Toolnest helper is not set up for this copy of Toolnest. Run "python bridge/install.py" once in the session3 folder, then try again.');
+  return new Error(`The Toolnest helper stopped. Try again. If it keeps happening, run "python bridge/install.py" in the session3 folder.${why ? ` (${why})` : ''}`);
+}
+function dropHelper(error) {
+  port?.disconnect(); port = null;
+  for (const p of [...pending.values()]) p.reject(error);
+}
+/** Send one request; onEvent sees each reply and the promise resolves with the last one ("models" or "done"). */
+function callHelper(request, { onEvent, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const aborted = () => Object.assign(new Error('Stopped.'), { aborted: true });
+    if (signal?.aborted) return reject(aborted());
+    const rid = ++seq, stop = () => dropHelper(aborted());
+    const settle = fn => v => { pending.delete(rid); signal?.removeEventListener('abort', stop); fn(v); };
+    const ok = settle(resolve), fail = settle(reject);
+    pending.set(rid, { reject: fail, onMessage: m => {
+      if (m.type === 'error') return fail(new Error(m.message));
+      onEvent?.(m);
+      if (m.type === 'done' || m.type === 'models') ok(m);
+    } });
+    signal?.addEventListener('abort', stop, { once: true });
+    try {
+      if (!port) {
+        const p = port = chrome.runtime.connectNative(HELPER);
+        p.onMessage.addListener(m => pending.get(m.rid)?.onMessage(m));
+        p.onDisconnect.addListener(() => { const e = helperError(chrome.runtime.lastError?.message); if (port === p) { port = null; dropHelper(e); } });
+      }
+      port.postMessage({ ...request, rid });
+    } catch (e) { fail(helperError(e.message)); }
+  });
+}
+export function bridgeModels() {
+  if (!pending.size) dropHelper(); // a fresh start picks up changes to bridge/.env
+  return callHelper({ type: 'models' });
+}
+export class BridgeProvider {
+  constructor({ model, label, system }) { this.model = model; this.label = label || model || 'Local helper'; this.system = system; this.messages = []; }
+  async canSeeImages() {
+    const { models, default_model } = await callHelper({ type: 'models' });
+    return models.find(m => m.id === (this.model || default_model))?.vision !== false;
+  }
+  addUser(text, images = []) { this.messages.push({ role: 'user', text, images: images.map(({ media_type, data }) => ({ media_type, data })) }); }
+  addToolResults(results) {
+    // Models require one result per call, so calls skipped by Stop are answered too.
+    const calls = this.messages.at(-1)?.tool_calls || [], byCall = new Map(results.map(r => [r.id, r]));
+    this.messages.push({ role: 'tool', results: calls.map(c => {
+      const r = byCall.get(c.id) || { text: 'Not run: the user pressed Stop.', isError: true };
+      return { id: c.id, name: c.name, text: r.text, is_error: !!r.isError, images: r.images || [] };
+    }) });
+  }
+  async step({ onText, signal }) {
+    let text = ''; const calls = [];
+    const { finish, usage = null } = await callHelper({ type: 'chat', model: this.model || null, system: this.system, messages: this.messages, tools: AGENT_TOOLS }, { signal, onEvent: ev => {
+      if (ev.type === 'text') { text += ev.text; onText?.(ev.text); }
+      if (ev.type === 'tool_call') calls.push({ id: ev.id, name: ev.name, args: ev.args, signature: ev.signature });
+    } });
+    if (text || calls.length) this.messages.push({ role: 'assistant', text, tool_calls: calls });
+    if (calls.length) return { stop: 'tool_use', usage, toolCalls: calls.map(c => ({ id: c.id, name: c.name, input: c.args, invalid: validateInput(c.name, c.args) })) };
+    const note = finish === 'length' ? 'The reply hit the length limit. Ask me to continue.' : finish !== 'stop' ? `The model stopped early (${finish || 'no reason given'}). Try rephrasing, or pick another model.` : text ? undefined : 'The model sent an empty reply. Try again, or pick another model.';
+    return { stop: 'end', toolCalls: [], note, usage };
   }
 }
 
@@ -114,6 +195,7 @@ export class ChromeAIProvider {
     const list = AGENT_TOOLS.map(t => `- ${t.name}: ${t.description} Arguments: ${JSON.stringify(Object.fromEntries(Object.entries(t.input_schema.properties).map(([k, v]) => [k, v.type])))}${t.input_schema.required?.length ? ' required: ' + t.input_schema.required.join(', ') : ''}`).join('\n');
     this.session = await LanguageModel.create({ signal, initialPrompts: [{ role: 'system', content: `${this.system}\n\nYou can call one tool per step. Tools:\n${list}\n\nAlways answer with JSON: {"tool": "<tool name or none>", "args": {…}, "reply": "<message for the user when tool is none>"}.` }] });
   }
+  async canSeeImages() { return false; }
   addUser(text) { this.pending = text; }
   addToolResults(results) { this.pending = results.map(r => `Result of ${r.name}${r.isError ? ' (error)' : ''}:\n${r.text.slice(0, 3500)}`).join('\n\n') + '\n\nContinue: call another tool or reply to the user.'; }
   async step({ onText, signal }) {

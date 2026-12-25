@@ -6,6 +6,7 @@ import { runTextTool } from '../src/tools/index.js';
 import { parseRanges } from '../src/core/pdfops.js';
 import { md5 } from '../src/core/md5.js';
 import { validateInput, AGENT_TOOLS } from '../src/agent/tools.js';
+import { RunLog } from '../src/agent/log.js';
 
 const tool = id => TEXT_TOOLS.find(t => t.id === id);
 const defaults = t => Object.fromEntries((t.options || []).map(o => [o.key, o.default]));
@@ -104,4 +105,18 @@ test('agent tool input validation', () => {
 
 test('blank input gives blank output instead of an error', async () => {
   assert.equal(await runTextTool(tool('json-format'), '   '), '');
+});
+
+test('run log shows every step, tokens and safe code fences', () => {
+  const run = new RunLog({ version: '1', model: 'M', request: 'Do | it', system: 'sys', tools: ['read_page'] }); run.sent = 'Do | it';
+  const a = run.startCall(1); a.text = 'Reading'; a.usage = { input: 1000, output: 20, cached: 400, thinking: 5 };
+  a.tools.push({ name: 'read_page', title: 'Read', input: { tab_id: 1 }, result: 'has ``` inside', state: 'failed', approval: 'approved by the user', ms: 1200, files: ['a.pdf (1 KB)'] });
+  const b = run.startCall(3); b.text = 'Done'; b.usage = { input: 1500, output: 10 };
+  run.end();
+  const md = run.toMarkdown();
+  assert.match(run.summary, /2 model calls · 1 tool call · 2,530 tokens \(2,500 in, 30 out\)/);
+  for (const part of ['| 1 | 1 | 1,000 | 400 | 20 | 5 |', '**2,530**', '"tab_id": 1', '````\nhas ``` inside\n````', '**Failed**', 'approved by the user', '**Answer:**\n\n> Done']) assert.ok(md.includes(part), part);
+  assert.match(run.filename, /^toolnest-log-[\d-]+-do-it\.md$/);
+  const silent = new RunLog({ version: '1', model: 'M', request: 'मुरली', tools: [] }); silent.startCall(); silent.end('Error: x');
+  assert.match(silent.summary, /tokens not reported/); assert.match(silent.filename, /-request\.md$/); silent.toMarkdown();
 });

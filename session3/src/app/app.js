@@ -288,9 +288,9 @@ function aboutPage() {
     el('h2', {}, 'Your files stay on your device'),
     el('p', {}, 'Every image, PDF and text tool runs inside this extension using your computer’s CPU. Nothing is uploaded, and the tools work offline.'),
     el('h2', {}, 'The AI agent is opt-in'),
-    el('p', {}, 'The agent only runs when you send it a message. With Chrome’s built-in model or a local Ollama model, everything stays on your machine. If you choose Claude, your messages, the page content the agent reads and tool results are sent to Anthropic’s API using your own key. Files you attach are processed locally; only text results and screenshots you allow are sent.'),
+    el('p', {}, 'The agent only runs when you send it a message. With Chrome’s built-in model or a local Ollama model, everything stays on your machine. If you choose Claude, your messages, the page content the agent reads and tool results are sent to Anthropic’s API using your own key. If you choose the local helper, the same data goes to the model you set up there, such as Gemini or Vertex AI. Images you attach are also sent, so the model can see them. Other files you attach are processed locally, and only text results are sent.'),
     el('h2', {}, 'Permissions'),
-    el('ul', {}, el('li', {}, 'activeTab, scripting: read the tab you open Toolnest on, only when asked.'), el('li', {}, 'storage: settings, favorites and your API key, kept locally.'), el('li', {}, 'contextMenus, sidePanel: right-click actions and the agent panel.'), el('li', {}, 'Optional all-sites access: only if you turn it on in Settings.')),
+    el('ul', {}, el('li', {}, 'activeTab, scripting: read the tab you open Toolnest on, only when asked.'), el('li', {}, 'storage: settings, favorites and your API key, kept locally.'), el('li', {}, 'contextMenus, sidePanel: right-click actions and the agent panel.'), el('li', {}, 'downloads: lets the agent save files to your Downloads folder and notice files a page downloads.'), el('li', {}, 'nativeMessaging: lets Chrome start the optional local helper for the agent.'), el('li', {}, 'Optional all-sites access: only if you turn it on in Settings.')),
     el('p', { class: 'muted' }, `Toolnest v${chrome.runtime.getManifest().version}`)));
 }
 

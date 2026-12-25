@@ -14,9 +14,9 @@ export async function webTabs() {
 export async function hasAllSites() { try { return await chrome.permissions.contains(ALL_SITES); } catch { return false; } }
 export async function requestAllSites() { return chrome.permissions.request(ALL_SITES); }
 
-export async function runInTab(tabId, func, args = []) {
+export async function runInTab(tabId, func, args = [], world = 'ISOLATED') {
   try {
-    const [res] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
+    const [res] = await chrome.scripting.executeScript({ target: { tabId }, func, args, world });
     return res?.result;
   } catch (e) {
     const msg = String(e?.message || e);
