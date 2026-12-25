@@ -1,5 +1,17 @@
 # Toolnest agent log
 
+## Tools used by the agent
+
+| Step | Tool | What it did |
+|---:|---|---|
+| 1 | `list_page_elements` | Lists the buttons and fields on the page |
+| 2 | `page_action` | Clicks the download button and catches the PDF it produces |
+| 3 | `download_files` | Downloads the other 9 Murli PDFs in one call |
+| 4 | `make_qr_code` | Makes a QR code that opens the website |
+| 5 | `find_tools` | Searches Toolnest for a tool that merges PDFs |
+| 6 | `run_file_tool` | Runs **Merge PDF** (`pdf-merge`) on the 10 PDFs and the QR code |
+| 7 | `save_to_downloads` | Saves the merged PDF to the Downloads folder |
+
 **Request:**
 
 > download the last 10 days murli and merge them all

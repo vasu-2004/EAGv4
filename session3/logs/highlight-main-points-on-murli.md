@@ -1,5 +1,12 @@
 # Toolnest agent log
 
+## Tools used by the agent
+
+| Step | Tool | What it did |
+|---:|---|---|
+| 1 | `read_page` | Reads the text of the Murli page |
+| 2 | `highlight_in_page` | Highlights the “धारणा के लिए मुख्य सार” (main points) section on the page |
+
 **Request:**
 
 > highlight he main points in the murli page

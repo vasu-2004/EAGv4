@@ -1,5 +1,15 @@
 # Toolnest agent log
 
+## Tools used by the agent
+
+| Step | Tool | What it did |
+|---:|---|---|
+| 1 | `read_page` | Reads the text of the Amazon search results page |
+| 2 | `find_tools` | Searches Toolnest for “calculator” |
+| 3 | `find_tools` | Searches for “statistics” |
+| 4 | `find_tools` | Searches for “math” |
+| 5 | `find_tools` | Searches for “counter”. None of the four searches led to a tool being run, so the model worked out the statistics itself |
+
 **Request:**
 
 > compare all the proucts on this page and give me the stats of prices
