@@ -98,6 +98,7 @@ const TITLE = {
   screenshot_page: () => 'Take a screenshot of the page',
   list_page_elements: () => 'Find the buttons and fields on the page',
   page_action: v => v.action === 'type' ? `Type ${quote(v.text, 40)} into field #${v.element_id}` : v.action === 'select' ? `Select ${quote(v.text, 40)} in field #${v.element_id}` : `Click element #${v.element_id}`,
+  capture_page_images: () => 'Capture the images on the page',
   scroll_page: v => `Scroll the page (${v.direction})`,
   highlight_in_page: v => `Highlight ${quote(v.query)} on the page`,
   open_tab: v => `Open ${v.url}`,

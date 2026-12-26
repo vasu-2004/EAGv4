@@ -192,7 +192,7 @@ Open a group to see its tools. The agent can use all of them except **Screen Col
 |---|---|
 | Screenshot Tab | Capture the visible part of an open tab as PNG. |
 | Extract Page Links | List every link on a page, with text, and export as CSV. |
-| Extract Page Images | See every image on a page with its size, and copy or open them. |
+| Extract Page Images | See every image on a page with its caption, and download them all as one ZIP. |
 | Page SEO & Meta Check | Title, description, headings, Open Graph tags, missing alt text and word count. |
 | Page to Clean Text | Pull readable text from a page (main article first) to copy or count. |
 
@@ -204,7 +204,7 @@ Compress PDF works by turning pages into images, so its text can no longer be se
 
 ## What you can ask the agent to do
 
-The agent has 20 tools of its own. Two of them, `run_text_tool` and `run_file_tool`, let it run the everyday tools above.
+The agent has 21 tools of its own. Two of them, `run_text_tool` and `run_file_tool`, let it run the everyday tools above.
 
 | You want to | Agent tools |
 |---|---|
@@ -212,6 +212,7 @@ The agent has 20 tools of its own. Two of them, `run_text_tool` and `run_file_to
 | Read a page or compare tabs | `read_page`, `find_in_page`, `page_links`, `page_metadata`, `screenshot_page`, `list_tabs`, `switch_tab`, `open_tab` |
 | Act on a page | `list_page_elements`, `page_action`, `scroll_page`, `highlight_in_page` |
 | Get files from a site | `page_action` (catches the download), `download_files` |
+| Save a page's images with their captions | `capture_page_images` (one ZIP named after the page, with `captions.csv`) |
 | Make and save files | `save_text_file`, `make_qr_code`, `list_files`, `save_to_downloads` |
 
 They are defined in [src/agent/tools.js](src/agent/tools.js). Each has a name, a description, an input schema and error messages that tell the model what to do next. The loop that calls the model again and again is `send()` in [src/sidepanel/panel.js](src/sidepanel/panel.js).
@@ -219,6 +220,7 @@ They are defined in [src/agent/tools.js](src/agent/tools.js). Each has a name, a
 More things to try:
 
 - **Study pack:** "Download every PDF linked on this page, merge them, add page numbers and save it to my Downloads."
+- **Images with captions:** "Capture all the images on this page with their captions and save the ZIP to my Downloads."
 - **Clean up data:** "Extract all the email addresses on this page, remove duplicates, sort them and save them as a CSV."
 - **Photos for the web:** attach photos and ask "Remove the metadata, resize to 1600 px wide and compress each one under 200 KB as WebP."
 - **Website check:** "Check this page's SEO, list what to fix in order of importance, and save it as a Markdown file."

@@ -38,15 +38,45 @@ export function pageLinks() {
   return out;
 }
 
+/** Every image on the page in order, with the caption the page gives it. */
 export function pageImages() {
-  const seen = new Set(), out = [];
+  const seen = new Map(), clean = t => { t = String(t || '').trim().replace(/\s+/g, ' '); return t.length > 2000 ? t.slice(0, 2000) + '…' : t; };
+  const textOf = e => clean(e?.innerText || e?.textContent);
+  const nearby = img => { // an element marked as a caption, in a box that holds only this image
+    for (let e = img.parentElement, n = 0; e && e !== document.body && n < 4 && e.querySelectorAll('img').length === 1; e = e.parentElement, n++)
+      for (const c of e.querySelectorAll('[class*="caption" i], .gallerytext')) if (!c.contains(img) && textOf(c)) return textOf(c);
+    return '';
+  };
+  const captionOf = img => {
+    const tries = [['figcaption', () => textOf(img.closest('figure')?.querySelector('figcaption'))],
+      ['aria-describedby', () => clean((img.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).map(id => textOf(document.getElementById(id))).join(' '))],
+      ['caption element', () => nearby(img)], ['alt', () => clean(img.alt)], ['title', () => clean(img.title)]];
+    for (const [caption_source, get] of tries) { const caption = get(); if (caption) return { caption, caption_source }; }
+    return { caption: '', caption_source: '' };
+  };
   for (const img of document.images) {
-    const src = img.currentSrc || img.src;
-    if (!src || seen.has(src) || src.startsWith('data:image/gif')) continue;
-    seen.add(src);
-    out.push({ src, alt: img.alt || '', width: img.naturalWidth, height: img.naturalHeight });
+    let src = img.currentSrc || img.src, waiting = false;
+    if (!src || src.startsWith('data:')) { // a lazy image that has not loaded: its address is kept in a data attribute
+      const later = img.dataset.src || (img.dataset.srcset || '').trim().split(/\s+/)[0].replace(/,$/, '');
+      if (later) try { src = new URL(later, document.baseURI).href; waiting = true; } catch { /* keep what there is */ }
+    }
+    if (!src || src.startsWith('data:image/gif')) continue;
+    const found = captionOf(img), old = seen.get(src);
+    if (old) { if (!old.caption) Object.assign(old, found, { alt: old.alt || img.alt || '' }); continue; }
+    seen.set(src, { src, alt: img.alt || '', width: waiting ? 0 : img.naturalWidth, height: waiting ? 0 : img.naturalHeight, ...found });
   }
-  return out;
+  return [...seen.values()];
+}
+
+/** Scroll through the page so images that load on scroll appear, then go back to where the user was. */
+export async function loadLazyImages() {
+  const x = scrollX, y = scrollY, end = Date.now() + 10000, sleep = ms => new Promise(r => setTimeout(r, ms));
+  const go = (left, top) => scrollTo({ left, top, behavior: 'instant' });
+  for (let top = 0; top < document.documentElement.scrollHeight && Date.now() < end; top += Math.max(200, innerHeight * 0.9)) { go(x, top); await sleep(120); }
+  const settle = Math.min(end, Date.now() + 2000);
+  while (Date.now() < settle && [...document.images].some(i => !i.complete && i.loading !== 'lazy')) await sleep(100);
+  go(x, y);
+  return true;
 }
 
 export function pageMeta() {
@@ -221,9 +251,9 @@ export async function takeDownloadCapture(maxBytes) {
   return { files, requests: [...new Set(cap.requests.map(r => r.url))].slice(-8) };
 }
 
-export async function fetchInPage(url, maxBytes) {
+export async function fetchInPage(url, maxBytes, credentials = 'include') {
   try {
-    const res = await fetch(url, { credentials: 'include' });
+    const res = await fetch(url, { credentials });
     if (!res.ok) return { error: res.status === 404 || res.status === 410 ? `not available (${res.status} not found)` : `the site answered with error ${res.status}` };
     const blob = await res.blob();
     if (blob.size > maxBytes) return { error: `too large (${Math.round(blob.size / 1048576)} MB)` };

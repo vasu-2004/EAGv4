@@ -2,7 +2,9 @@
 import QRCode from 'qrcode';
 import { el, field, select, download, copyText, toast, resultCard } from '../shared/ui.js';
 import { activeWebTab, webTabs, runInTab, hasAllSites, requestAllSites, screenshotTab, dataURLToBlob } from '../shared/browser.js';
-import { pageLinks, pageImages, pageMeta, pageSnapshot } from '../shared/pagefns.js';
+import { pageLinks, pageMeta, pageSnapshot } from '../shared/pagefns.js';
+import { csv } from '../core/csv.js';
+import { findImages, captureImages, MAX_IMAGES } from '../agent/images.js';
 
 export async function qrBlob(text, { size = 512, dark = '#111111', light = '#ffffff', ecc = 'M', format = 'png' } = {}) {
   if (format === 'svg') return new Blob([await QRCode.toString(text, { type: 'svg', errorCorrectionLevel: ecc, margin: 2, color: { dark, light } })], { type: 'image/svg+xml' });
@@ -63,14 +65,30 @@ function tabPicker(root, label, run) {
   root.append(el('div', { class: 'row' }, field('Tab', sel), el('button', { class: 'btn', onclick: refresh }, '↻')), status,
     el('button', { class: 'btn primary', onclick: async () => { out.replaceChildren(el('p', { class: 'muted' }, 'Working…')); try { const tab = await chrome.tabs.get(+sel.value); out.replaceChildren(); await run(tab, out); } catch (e) { out.replaceChildren(el('p', { class: 'error' }, e.message)); } } }, label), out);
 }
-const csv = rows => rows.map(r => r.map(c => /[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c).join(',')).join('\n');
+
+async function imagesTool(tab, out) {
+  const { images } = await findImages(tab), results = el('div', { class: 'results' });
+  const zip = el('button', { class: 'btn primary', disabled: !images.length, onclick: async () => {
+    zip.disabled = true; results.replaceChildren(el('p', { class: 'muted' }, 'Capturing images…'));
+    try {
+      const { name, blob, rows, captured } = await captureImages(tab, images), missed = rows.filter(r => !r.file);
+      results.replaceChildren(blob ? resultCard(blob, name, `${captured} of ${rows.length} images`) : el('p', { class: 'error' }, 'None of the images could be fetched.'));
+      if (blob) download(blob, name);
+      if (missed.length) results.append(el('details', { class: 'more' }, el('summary', {}, `${missed.length} not captured`), el('ul', { class: 'list' }, missed.map(r => el('li', {}, r.src.slice(0, 200), el('small', {}, ' ' + r.status))))));
+    } catch (e) { results.replaceChildren(el('p', { class: 'error' }, e.message)); }
+    zip.disabled = false;
+  } }, 'Download ZIP with captions');
+  out.append(el('p', {}, `${images.length} images, ${images.filter(i => i.caption).length} with a caption${images.length > MAX_IMAGES ? `. The ZIP holds the first ${MAX_IMAGES}.` : ''}`),
+    el('div', { class: 'row' }, zip, el('button', { class: 'btn', onclick: () => copyText(images.map(i => i.src).join('\n')) }, 'Copy all URLs')), results,
+    el('div', { class: 'thumbs' }, images.slice(0, 300).map(i => el('a', { href: i.src, target: '_blank', rel: 'noopener', title: i.caption }, el('img', { src: i.src, alt: i.alt, loading: 'lazy', referrerpolicy: 'no-referrer' }), el('span', { class: 'cap' }, i.caption || 'No caption'), el('small', {}, i.width ? `${i.width}×${i.height}` : 'Size unknown')))));
+}
 
 export const CUSTOM_TOOLS = [
   { id: 'qr-generate', name: 'QR Code Generator', cat: 'images', desc: 'Create QR codes for links, text or Wi-Fi logins as PNG or SVG.', tags: 'barcode wifi link share', render: qrTool },
   { id: 'color-picker', name: 'Screen Color Picker', cat: 'images', desc: 'Grab any color from your screen with an eyedropper.', tags: 'eyedropper hex color picker', render: pickerTool },
   { id: 'page-screenshot', name: 'Screenshot Tab', cat: 'page', desc: 'Capture the visible part of an open tab as PNG.', tags: 'capture screen grab', render: root => tabPicker(root, 'Capture', async (tab, out) => { const blob = await dataURLToBlob(await screenshotTab(tab)); out.append(resultCard(blob, `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`)); }) },
   { id: 'page-links', name: 'Extract Page Links', cat: 'page', desc: 'List every link on a page, with text, and export as CSV.', tags: 'urls scrape href crawl', render: root => tabPicker(root, 'Extract links', async (tab, out) => { const links = await runInTab(tab.id, pageLinks); out.append(el('p', {}, `${links.length} links (${links.filter(l => l.external).length} external)`), el('div', { class: 'row' }, el('button', { class: 'btn', onclick: () => copyText(links.map(l => l.href).join('\n')) }, 'Copy URLs'), el('button', { class: 'btn', onclick: () => download(new Blob([csv([['text', 'url', 'external'], ...links.map(l => [l.text, l.href, l.external])])], { type: 'text/csv' }), 'links.csv') }, 'Download CSV')), el('ol', { class: 'list' }, links.slice(0, 500).map(l => el('li', {}, el('a', { href: l.href, target: '_blank', rel: 'noopener' }, l.text || l.href), el('small', {}, ' ' + l.href))))); }) },
-  { id: 'page-images', name: 'Extract Page Images', cat: 'page', desc: 'See every image on a page with its size, and copy or open them.', tags: 'download pictures scrape', render: root => tabPicker(root, 'Find images', async (tab, out) => { const imgs = await runInTab(tab.id, pageImages); out.append(el('p', {}, `${imgs.length} images`), el('button', { class: 'btn', onclick: () => copyText(imgs.map(i => i.src).join('\n')) }, 'Copy all URLs'), el('div', { class: 'thumbs' }, imgs.slice(0, 300).map(i => el('a', { href: i.src, target: '_blank', rel: 'noopener', title: `${i.alt} ${i.width}×${i.height}` }, el('img', { src: i.src, loading: 'lazy', referrerpolicy: 'no-referrer' }), el('small', {}, `${i.width}×${i.height}`))))); }) },
+  { id: 'page-images', name: 'Extract Page Images', cat: 'page', desc: 'See every image on a page with its caption, and download them all as one ZIP.', tags: 'download pictures photos scrape caption zip capture', render: root => tabPicker(root, 'Find images', imagesTool) },
   { id: 'page-seo', name: 'Page SEO & Meta Check', cat: 'page', desc: 'Title, description, headings, Open Graph tags, missing alt text and word count.', tags: 'meta tags og audit', render: root => tabPicker(root, 'Check page', async (tab, out) => { const m = await runInTab(tab.id, pageMeta); const flag = (ok, t) => el('li', { class: ok ? 'ok' : 'warn' }, (ok ? '✓ ' : '⚠ ') + t); out.append(el('ul', { class: 'checks' }, flag(m.titleLength >= 15 && m.titleLength <= 65, `Title is ${m.titleLength} characters`), flag(m.descriptionLength >= 50 && m.descriptionLength <= 165, `Meta description is ${m.descriptionLength} characters`), flag(m.h1.length === 1, `${m.h1.length} H1 heading(s)`), flag(!!m.canonical, m.canonical ? 'Canonical URL set' : 'No canonical URL'), flag(m.imagesMissingAlt === 0, `${m.imagesMissingAlt} of ${m.images} images missing alt text`), flag(!!m.openGraph['og:title'], Object.keys(m.openGraph).length ? `${Object.keys(m.openGraph).length} social tags` : 'No Open Graph tags'), flag(!!m.lang, m.lang ? `Language: ${m.lang}` : 'No lang attribute')), el('pre', { class: 'output' }, JSON.stringify(m, null, 2))); }) },
   { id: 'page-text', name: 'Page to Clean Text', cat: 'page', desc: 'Pull readable text from a page (main article first) to copy or count.', tags: 'reader extract article copy', render: root => tabPicker(root, 'Get text', async (tab, out) => { const s = await runInTab(tab.id, pageSnapshot, [200000]); const words = (s.text.match(/\S+/g) || []).length; out.append(el('p', {}, `${words} words · about ${Math.max(1, Math.round(words / 230))} min read`), el('div', { class: 'row' }, el('button', { class: 'btn', onclick: () => copyText(s.text) }, 'Copy text'), el('button', { class: 'btn', onclick: () => download(new Blob([`${s.title}\n${s.url}\n\n${s.text}`], { type: 'text/plain' }), 'page.txt') }, 'Download .txt')), el('pre', { class: 'output' }, s.text.slice(0, 20000))); }) },
 ];

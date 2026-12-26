@@ -31,7 +31,7 @@ export async function clickAndCatch(tabId, click, expectDownload) {
 }
 
 /** Fetch one address: through the open page when it is the same site (keeps its sign-in), else from the extension. */
-async function fetchOne(url, tab) {
+export async function fetchOne(url, tab) {
   let r;
   if (tab && new URL(tab.url).origin === new URL(url).origin) r = await runInTab(tab.id, fetchInPage, [url, MAX_MB * 1048576]);
   else {

@@ -7,6 +7,9 @@ import { parseRanges } from '../src/core/pdfops.js';
 import { md5 } from '../src/core/md5.js';
 import { validateInput, AGENT_TOOLS } from '../src/agent/tools.js';
 import { RunLog } from '../src/agent/log.js';
+import { makeZip, crc32 } from '../src/core/zip.js';
+import { csv } from '../src/core/csv.js';
+import { imageExt, imageName, pageFileName } from '../src/agent/images.js';
 
 const tool = id => TEXT_TOOLS.find(t => t.id === id);
 const defaults = t => Object.fromEntries((t.options || []).map(o => [o.key, o.default]));
@@ -119,4 +122,31 @@ test('run log shows every step, tokens and safe code fences', () => {
   assert.match(run.filename, /^toolnest-log-[\d-]+-do-it\.md$/);
   const silent = new RunLog({ version: '1', model: 'M', request: 'मुरली', tools: [] }); silent.startCall(); silent.end('Error: x');
   assert.match(silent.summary, /tokens not reported/); assert.match(silent.filename, /-request\.md$/); silent.toMarkdown();
+});
+
+test('ZIP writer: checksum, UTF-8 names and stored contents', async () => {
+  assert.equal(crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+  const blob = await makeZip([{ name: 'images/मुरली.txt', blob: new Blob(['hello']) }, { name: 'b.txt', blob: new Blob([]) }]), b = Buffer.from(await blob.arrayBuffer());
+  assert.equal(b.readUInt32LE(0), 0x04034b50); assert.equal(b.readUInt32LE(14), crc32(Buffer.from('hello')));
+  assert.equal(b.readUInt32LE(b.length - 22), 0x06054b50); assert.equal(b.readUInt16LE(b.length - 12), 2);
+  assert.ok(b.includes(Buffer.from('images/मुरली.txt')) && b.includes(Buffer.from('hello')));
+});
+
+test('CSV writer quotes text and disarms formulas', () => {
+  assert.equal(csv([['a,b', 'say "hi"', 'x\ny', '=1+1', '@x', 5, -3, null, true]]), '"a,b","say ""hi""","x\ny",\'=1+1,\'@x,5,-3,,true');
+});
+
+test('image capture: file types, ZIP name from the page title, input checks', async () => {
+  assert.equal(await imageExt(new Blob(['x'], { type: 'image/jpeg' })), 'jpg');
+  assert.equal(await imageExt(new Blob(['x'], { type: 'image/svg+xml' })), 'svg');
+  assert.equal(await imageExt(new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'binary/octet-stream' })), 'png');
+  assert.equal(await imageExt(new Blob(['<p>'], { type: 'text/html' })), null);
+  assert.equal(pageFileName({ title: 'Cats: big / small?  | Wiki.', url: 'https://x.org/' }), 'Cats- big - small- - Wiki');
+  assert.equal(pageFileName({ title: 'आज की मुरली', url: 'https://x.org/' }), 'आज की मुरली');
+  assert.equal(pageFileName({ title: ' ', url: 'https://x.org/a' }), 'x.org');
+  assert.equal([...pageFileName({ title: 'a'.repeat(300) })].length, 100);
+  assert.equal(imageName(`https://x.org/Animals_${'b'.repeat(200)}.jpg`, 0, 'jpg'), `images/001-Animals_${'b'.repeat(52)}.jpg`);
+  assert.equal(imageName('data:image/png;base64,AA', 11, 'png'), 'images/012-image.png');
+  assert.equal(validateInput('capture_page_images', {}), null);
+  assert.match(validateInput('capture_page_images', { min_size: 'big' }), /should be integer/);
 });
