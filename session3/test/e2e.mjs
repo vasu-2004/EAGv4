@@ -333,7 +333,7 @@ await ctx.route('http://cdn.test/**', r => r.fulfill({ contentType: 'image/svg+x
 await ctx.route('http://strict.test/**', r => { const h = r.request().headers(); return r.request().resourceType() === 'image' || h.origin === 'http://toolnest.test' ? r.fulfill({ contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: svgOf(300) }) : r.fulfill({ status: 403, body: 'no' }); });
 await ctx.route(site + 'gallery', r => r.fulfill({ contentType: 'text/html', body: `<!doctype html><meta charset=utf-8><title>Gallery: Cats & Dogs</title>
   <figure><img src="/img/one.png" alt="alt one" width=200><figcaption>A <b>cat</b>,\n  asleep</figcaption></figure><img src="/img/two.png" alt="Only alt" width=200><img src="/img/none.png" width=200>
-  <img src="/img/one.png" width=200><div class="wp-caption"><img src="http://cdn.test/dog.svg"><p class="wp-caption-text">=कुत्ता</p></div><img src="http://strict.test/s.svg" title="From title">
+  <img src="/img/one.png" width=200><div class="wp-caption"><img src="http://cdn.test/dog.svg"><p class="wp-caption-text">=कुत्ता</p></div><img src="http://strict.test/s.svg" title="From title"><figure><div class="figure"><img src="/img/book.png" alt="long description" width=200><h6><span>Figure 1-1. </span>An outline of ETL</h6></div></figure>
   <img src="/img/icon.svg" alt="tiny"><img src="/img/broken.png" alt="gone" width=200><div style="height:4000px"></div><img id=lz data-src="/img/lazy.png" alt="Lazy one" width=200 height=100>
   <script>new IntersectionObserver((es, o) => { if (es.some(e => e.isIntersecting)) { lz.src = lz.dataset.src; window.lazyLoaded = true; o.disconnect(); } }).observe(lz)<\/script>` }));
 /** Check a ZIP with Python's own reader. → { bad, names, csv } */
@@ -342,7 +342,7 @@ const readZip = async file => { const { execFileSync } = await import('node:chil
 const checkZip = (z, n) => {
   if (z.bad || z.names.length !== n + 1) throw new Error('zip: ' + JSON.stringify(z.names));
   const by = k => z.csv.find(r => r.url.includes(k)) || {};
-  const want = [['one.png', 'A cat, asleep', 'figcaption'], ['two.png', 'Only alt', 'alt'], ['none.png', '', ''], ['dog.svg', "'=कुत्ता", 'caption element'], ['s.svg', 'From title', 'title'], ['lazy.png', 'Lazy one', 'alt']];
+  const want = [['one.png', 'A cat, asleep', 'figcaption'], ['two.png', 'Only alt', 'alt'], ['none.png', '', ''], ['dog.svg', "'=कुत्ता", 'caption element'], ['s.svg', 'From title', 'title'], ['book.png', 'Figure 1-1. An outline of ETL', 'figure text'], ['lazy.png', 'Lazy one', 'alt']];
   for (const [k, caption, source] of want) if (by(k).caption !== caption || by(k).caption_source !== source || by(k).status !== 'captured' || !z.names.includes(by(k).file)) throw new Error(`${k}: ${JSON.stringify(by(k))}`);
   if (!/404/.test(by('broken').status) || by('broken').file) throw new Error('broken: ' + JSON.stringify(by('broken')));
   if (z.csv.filter(r => r.url.endsWith("/one.png")).length !== 1) throw new Error('duplicate image');
@@ -352,16 +352,16 @@ await check('agent: captures page images with captions as a ZIP named after the 
   const p = await panel2([callTool('capture_page_images', {}), callTool('capture_page_images', { min_size: 0 }), say('Captured')]);
   await web.bringToFront(); await p.fill('#input', 'Capture the images'); await p.press('#input', 'Enter');
   const card = t => p.locator('.confirm:not(.settled)', { hasText: t });
-  await card('Capture 7 images').waitFor({ timeout: 20000 }); await card('Capture 7 images').locator('text=Approve').click();
-  await card('Capture 8 images').waitFor({ timeout: 20000 }); await card('Capture 8 images').locator('button', { hasNotText: 'Approve' }).first().click();
+  await card('Capture 8 images').waitFor({ timeout: 20000 }); await card('Capture 8 images').locator('text=Approve').click();
+  await card('Capture 9 images').waitFor({ timeout: 20000 }); await card('Capture 9 images').locator('button', { hasNotText: 'Approve' }).first().click();
   await p.waitForSelector('.msg.assistant:has-text("Captured")', { timeout: 20000 });
   const [a, b] = await results2(p), r = JSON.parse(a.text.split('\n(')[0]);
-  if (r.zip.name !== 'Gallery- Cats & Dogs.zip' || r.captured !== 6 || r.with_caption !== 5 || r.skipped_small !== 1 || r.not_captured !== 1) throw new Error(a.text);
+  if (r.zip.name !== 'Gallery- Cats & Dogs.zip' || r.captured !== 7 || r.with_caption !== 6 || r.skipped_small !== 1 || r.not_captured !== 1) throw new Error(a.text);
   if (!b.is_error || !/declined/.test(b.text)) throw new Error('decline: ' + b.text);
   if (await web.evaluate(() => scrollY) !== 120 || !await web.evaluate(() => window.lazyLoaded)) throw new Error('scroll position or lazy image');
   const [d] = await Promise.all([p.waitForEvent('download'), p.locator('.file-chip', { hasText: '.zip' }).click()]);
   if (d.suggestedFilename() !== 'Gallery- Cats & Dogs.zip') throw new Error('name: ' + d.suggestedFilename());
-  const f = path.join(TMP, 'agent.zip'); await d.saveAs(f); checkZip(await readZip(f), 6);
+  const f = path.join(TMP, 'agent.zip'); await d.saveAs(f); checkZip(await readZip(f), 7);
 });
 await check('workspace: Extract Page Images shows captions and downloads the ZIP', async () => {
   await app.goto(url('app/app.html#/tool/page-images')); await app.reload();
@@ -370,7 +370,7 @@ await check('workspace: Extract Page Images shows captions and downloads the ZIP
   await app.click('button:has-text("Find images")');
   await app.waitForSelector('.thumbs .cap:has-text("A cat, asleep")', { timeout: 20000 });
   const [d] = await Promise.all([app.waitForEvent('download'), app.click('button:has-text("Download ZIP with captions")')]);
-  const f = path.join(TMP, 'app.zip'); await d.saveAs(f); checkZip(await readZip(f), 7);
+  const f = path.join(TMP, 'app.zip'); await d.saveAs(f); checkZip(await readZip(f), 8);
   await app.waitForSelector('text=1 not captured');
   await app.screenshot({ path: `${SHOTS}/14-page-images.png` });
 });

@@ -47,10 +47,14 @@ export function pageImages() {
       for (const c of e.querySelectorAll('[class*="caption" i], .gallerytext')) if (!c.contains(img) && textOf(c)) return textOf(c);
     return '';
   };
+  const figureText = img => { // books often put the caption in a plain heading inside the figure
+    const f = img.closest('figure, .figure'), t = f && f.querySelectorAll('img').length === 1 ? textOf(f) : '';
+    return t.length <= 500 ? t : '';
+  };
   const captionOf = img => {
     const tries = [['figcaption', () => textOf(img.closest('figure')?.querySelector('figcaption'))],
       ['aria-describedby', () => clean((img.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean).map(id => textOf(document.getElementById(id))).join(' '))],
-      ['caption element', () => nearby(img)], ['alt', () => clean(img.alt)], ['title', () => clean(img.title)]];
+      ['caption element', () => nearby(img)], ['figure text', () => figureText(img)], ['alt', () => clean(img.alt)], ['title', () => clean(img.title)]];
     for (const [caption_source, get] of tries) { const caption = get(); if (caption) return { caption, caption_source }; }
     return { caption: '', caption_source: '' };
   };
