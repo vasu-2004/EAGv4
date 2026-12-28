@@ -8,6 +8,7 @@ Every adapter takes the same neutral chat history and yields the same events:
 import base64
 import json
 import os
+import re
 import uuid
 from functools import lru_cache
 from pathlib import Path
@@ -35,7 +36,12 @@ class TemporaryError(RuntimeError):
     """Trying again in a moment may work."""
 
 
+class TooLongError(RuntimeError):
+    """The conversation does not fit in the model's context."""
+
+
 RETRY = {408, 429, 500, 502, 503, 504, 529}
+TOO_LONG = re.compile(r'too long|context.{0,20}(length|window|size|limit)|(maximum|max).{0,20}tokens|input token count', re.I)
 
 
 # ---------------- Configuration ----------------
@@ -51,6 +57,7 @@ class Model(BaseModel):
     location: str = 'global'
     temperature: float | None = Field(default=0.2, ge=0, le=2)
     max_output_tokens: int = Field(default=8192, ge=128, le=65536)
+    context_window: int | None = Field(default=None, ge=2048)  # tokens; long chats are compressed to fit
     thinking_budget: int | None = None
     timeout_seconds: float = Field(default=120, ge=1, le=600)
     vision: bool = True
@@ -105,8 +112,8 @@ def get_model(model_id=None):
 
 
 def public_config():
-    config = load_config()  # ids, labels and image support only: never keys, endpoints or options
-    return {'default_model': config.default_model, 'models': [{'id': m.id, 'label': m.label, 'vision': m.vision} for m in config.models]}
+    config = load_config()  # ids, labels, image support and context size only: never keys, endpoints or options
+    return {'default_model': config.default_model, 'models': [{'id': m.id, 'label': m.label, 'vision': m.vision, 'context_window': m.context_window} for m in config.models]}
 
 
 def api_key(model):
@@ -277,6 +284,8 @@ def openai_stream(model, system, messages, tools):
         with client.stream('POST', model.base_url.rstrip('/') + '/chat/completions', json=body, headers=headers) as response:
             if response.is_error:
                 response.read()
+                if response.status_code in (400, 413) and TOO_LONG.search(response.text):
+                    raise TooLongError(response.text[:300])
                 error = TemporaryError if response.status_code in RETRY else RuntimeError
                 raise error(f'HTTP {response.status_code}: {response.text[:300]}')
             for line in response.iter_lines():
@@ -320,10 +329,13 @@ def chat(model, system, messages, tools):
         yield from adapter(model, system, messages, tools)
     except ConfigurationError as exc:
         yield {'type': 'error', 'message': str(exc)}
+    except TooLongError as exc:
+        yield {'type': 'error', 'message': f'{model.label}: {exc}', 'overflow': True}
     except errors.APIError as exc:
         hint = {401: ' Check your key or Google sign-in.', 403: ' Your account or project may not have access to this model.',
                 404: ' Check the model id and location.', 429: ' Rate limit or quota reached. Wait a moment.'}.get(exc.code, '')
-        yield {'type': 'error', 'message': f'{model.label} error {exc.code}: {str(exc.message)[:300]}{hint}', 'retryable': exc.code in RETRY}
+        yield {'type': 'error', 'message': f'{model.label} error {exc.code}: {str(exc.message)[:300]}{hint}', 'retryable': exc.code in RETRY,
+               'overflow': exc.code == 400 and bool(TOO_LONG.search(str(exc.message)))}
     except Exception as exc:
         yield {'type': 'error', 'message': f'{model.label} request failed: {str(exc)[:300] or type(exc).__name__}',
                'retryable': isinstance(exc, (TemporaryError, httpx.TransportError))}

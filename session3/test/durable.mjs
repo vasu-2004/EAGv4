@@ -21,8 +21,9 @@ async function lab(script) {
   t.server = http.createServer(async (q, r) => {
     let body = ''; for await (const c of q) body += c;
     r.setHeader('access-control-allow-origin', '*');
+    if (q.url === '/api/ps') return r.end(JSON.stringify({ models: t.window ? [{ name: 'fake', context_length: t.window }] : [] }));
     if (q.url === '/click') { t.clicks++; r.end('ok'); t.onClick?.(); return; }
-    if (q.url !== '/api/chat') { r.setHeader('content-type', 'text/html'); return r.end(`<!doctype html><title>Page ${q.url}</title><h1>This is ${q.url}</h1><button onclick="fetch('/click', {method:'POST', keepalive:true})">Buy</button>`); }
+    if (q.url !== '/api/chat') { r.setHeader('content-type', 'text/html'); return r.end(`<!doctype html><title>Page ${q.url}</title><h1>This is ${q.url}</h1>${t.long ? `<p>${'Long page text. '.repeat(1100)}</p>` : ''}<button onclick="fetch('/click', {method:'POST', keepalive:true})">Buy</button>`); }
     const m = JSON.parse(body).messages; t.requests.push(m);
     let s = t.script.shift(); if (typeof s === 'function') s = await s(m);
     if (!s) { r.statusCode = 500; return r.end('script ran out'); }
@@ -131,6 +132,21 @@ const CHECKS = {
       await t.ask('One'); await t.panel.waitForSelector('.retry:has-text("Trying again")'); await t.said('Third time'); ok(!await t.panel.locator('.retry, .msg:has-text("Half a rep")').count(), 'leftovers');
       await t.ask('Two'); await t.panel.waitForSelector('.msg.error'); await t.panel.waitForSelector('.resume-card:has-text("Nothing is lost")'); ok(t.requests.length === 4, 'should not retry');
       await t.panel.click('.resume-card button:has-text("Resume")'); await t.said('Signed in'); ok(t.requests.at(-1).filter(m => m.role === 'user').length === 2, 'history');
+    } finally { await t.end(); }
+  },
+  async 'a long chat is compressed, survives a stopped worker, and stays whole on disk'() {
+    const g = gate(), size = m => JSON.stringify(m).length, isSummary = m => /will be replaced by your summary/.test(m.at(-1).content);
+    // Answers by what it is asked, because the number of summaries is up to the agent.
+    let reads = 0; const next = async m => { if (isSummary(m)) return say('Goal: read. Facts: /shop is long.'); if (reads === 6 && !g.used) { g.used = true; await g.then('x')(); return say('lost'); } return ++reads <= 8 ? tool('read_page') : reads === 9 ? tool('read_earlier_result', { step: 1 }) : say('All read'); };
+    const t = await lab([]); t.script = { shift: () => next }; t.window = 24000; t.long = true;
+    try {
+      await t.web.reload(); await t.ask('Read it eight times'); await until(() => g.used, 'seventh call'); await t.kill(); g.open(); await t.said('All read');
+      const chats = t.requests.filter(m => !isSummary(m)), all = 8 * 17000;
+      ok(t.requests.some(isSummary), 'no summary'); ok(Math.max(...chats.map(size)) < all * 0.7, 'requests kept growing'); ok(chats.some(m => /Context compressed/.test(m.at(-1).content)), 'agent not told');
+      ok(/characters 0–17\d\d\d of 17\d\d\d/.test(chats.at(-1).at(-1).content), 'full result not returned: ' + chats.at(-1).at(-1).content.slice(0, 200));
+      ok(await t.panel.locator('.msg.note:has-text("Compressed the earlier conversation")').count() > 0, 'not shown');
+      const saved = await t.panel.evaluate(() => new Promise(r => { const q = indexedDB.open('toolnest-agent'); q.onsuccess = () => { const a = q.result.transaction('chat').objectStore('chat').get('current'); a.onsuccess = () => { q.result.close(); r(a.result.items.filter(i => i.name === 'read_page').map(i => i.result.length)); }; }; }));
+      ok(saved.length === 8 && saved.every(n => n > 17000), 'shortened on disk: ' + saved);
     } finally { await t.end(); }
   },
   async 'the task stays on its own tab'() {

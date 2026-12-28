@@ -1,6 +1,8 @@
 // Model back-ends for the agent. Each keeps its own conversation history and exposes:
 //   save() → plain data that the next `history` can continue from, continued: false until it has the chat's history,
 //   errors carry retryable (and retryAfter in seconds, maxRetries) when trying again may help,
+//   window() → the model's context limit in tokens, or null; complete(prompt, { signal }) → { text, usage }: one call outside the chat, without tools,
+//   overflow is set on an error when the conversation is too long for the model,
 //   addUser(text, images:[{media_type, data}]), canSeeImages(), step({ onText, onThinking, signal }) → { toolCalls:[{id,name,input}], stop ('length': cut off, the runner asks for the rest), note, usage: {input, output, cached, thinking} or null }, addToolResults(results)
 import Anthropic from '@anthropic-ai/sdk';
 import { AGENT_TOOLS, validateInput } from './tools.js';
@@ -14,6 +16,7 @@ export const CLAUDE_MODELS = [
 const NO_ROOM = 'The model reached its length limit before it could answer. Try a smaller request, or pick another model.';
 /** An error that is worth trying again. */
 const temporary = (message, extra) => Object.assign(new Error(message), { retryable: true }, extra);
+const TOO_LONG = /too long|context.{0,20}(length|window|size|limit)|(maximum|max).{0,20}tokens|input token count/i;
 const dropped = e => e instanceof TypeError || /network|terminated|fetch/i.test(e?.message || ''); // the connection broke mid-reply
 /** Continue a saved history when it came from the same kind of provider. */
 function restore(p, saved) { p.continued = saved?.kind === p.kind; if (p.continued) p.messages = saved.messages; }
@@ -30,6 +33,7 @@ export class ClaudeProvider {
   save() { return { kind: this.kind, messages: this.messages }; }
   get label() { return CLAUDE_MODELS.find(m => m[0] === this.model)?.[1] || this.model; }
   async canSeeImages() { return true; }
+  async window() { return 200000; } // every offered model has at least this
   addUser(text, images = []) {
     this.messages.push({ role: 'user', content: images.length ? [...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.media_type, data: i.data } })), { type: 'text', text }] : text });
   }
@@ -38,6 +42,16 @@ export class ClaudeProvider {
       type: 'tool_result', tool_use_id: r.id, is_error: !!r.isError,
       content: r.images?.length ? [{ type: 'text', text: r.text }, ...r.images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.media_type, data: i.data } }))] : r.text,
     })) });
+  }
+  async complete(prompt, { signal }) {
+    try {
+      const msg = await this.client.messages.stream({ model: this.model, max_tokens: 8000, thinking: { type: 'adaptive' }, output_config: { effort: 'low' }, messages: [{ role: 'user', content: prompt }] }, { signal }).finalMessage();
+      return { text: msg.stop_reason === 'refusal' ? '' : msg.content.filter(b => b.type === 'text').map(b => b.text).join(''), usage: this.usage(msg.usage) };
+    } catch (e) { throw friendlyClaudeError(e); }
+  }
+  usage(u) { // Claude counts cached input separately; add it back
+    const cached = u.cache_read_input_tokens || 0;
+    return { input: u.input_tokens + cached + (u.cache_creation_input_tokens || 0), output: u.output_tokens, cached, thinking: u.output_tokens_details?.thinking_tokens || 0 };
   }
   async step({ onText, onThinking, signal }, retried = false) {
     const params = {
@@ -59,9 +73,7 @@ export class ClaudeProvider {
       throw friendlyClaudeError(e);
     }
     this.messages.push({ role: 'assistant', content: msg.content }); // keep thinking/fallback blocks unchanged
-    const u = msg.usage, cached = u.cache_read_input_tokens || 0; // Claude counts cached input separately; add it back
-    const usage = { input: u.input_tokens + cached + (u.cache_creation_input_tokens || 0), output: u.output_tokens, cached, thinking: u.output_tokens_details?.thinking_tokens || 0 };
-    return { ...this.outcome(msg), usage };
+    return { ...this.outcome(msg), usage: this.usage(msg.usage) };
   }
   outcome(msg) {
     switch (msg.stop_reason) {
@@ -74,6 +86,7 @@ export class ClaudeProvider {
         this.messages.push({ role: 'assistant', content }); return { stop: 'length', toolCalls: [] };
       }
       case 'refusal': { this.messages.pop(); return { stop: 'end', toolCalls: [], note: `The model declined this request${msg.stop_details?.explanation ? ': ' + msg.stop_details.explanation : '.'}` }; }
+      case 'model_context_window_exceeded': this.messages.pop(); throw Object.assign(new Error('The conversation is too long for this model.'), { overflow: true });
       default: return { stop: 'end', toolCalls: [], note: `Stopped (${msg.stop_reason}).` };
     }
   }
@@ -84,6 +97,7 @@ function friendlyClaudeError(e) {
   if (e instanceof Anthropic.PermissionDeniedError) return new Error('This API key cannot use that model. Pick another model in Settings.');
   if (e instanceof Anthropic.NotFoundError) return new Error('Model not found for this key. Pick another model in Settings.');
   if (e instanceof Anthropic.RateLimitError) return temporary('Rate limited by the Claude API.', { retryAfter: Number(e.headers?.get?.('retry-after')) || undefined });
+  if (e instanceof Anthropic.APIError && (e.status === 413 || (e.status === 400 && TOO_LONG.test(e.message)))) return Object.assign(new Error('The conversation is too long for this model.'), { overflow: true });
   if (e instanceof Anthropic.BadRequestError) return new Error('Claude rejected the request: ' + e.message);
   if (e instanceof Anthropic.APIConnectionError) return temporary('Could not reach the Claude API. Check your connection.');
   if (e instanceof Anthropic.APIError) return Object.assign(new Error(`Claude API error ${e.status ?? ''}: ${e.message}`), { retryable: e.status == null || e.status >= 500 || e.status === 408 || e.status === 409 });
@@ -105,13 +119,27 @@ export class OllamaProvider {
     catch { return false; }
   }
   addUser(text, images = []) { this.messages.push({ role: 'user', content: text, ...(images.length ? { images: images.map(i => i.data) } : {}) }); }
-  addToolResults(results) { for (const r of results) this.messages.push({ role: 'tool', tool_name: r.name, content: r.text.slice(0, 24000) }); }
+  addToolResults(results) { for (const r of results) this.messages.push({ role: 'tool', tool_name: r.name, tool_call_id: r.id, content: r.text.slice(0, 24000) }); }
+  /** The size Ollama loaded the model with, which is often far below what the model could do. Known once it is loaded. */
+  async window() {
+    try { const { models } = await (await fetch(this.url + '/api/ps')).json(); return models.find(m => [m.name, m.model].some(n => n === this.model || n === `${this.model}:latest`))?.context_length || null; }
+    catch { return null; }
+  }
+  async complete(prompt, { signal }) { const { content, usage } = await this.request([{ role: 'user', content: prompt }], undefined, { signal }); return { text: content.replace(/<think>[\s\S]*?<\/think>/g, ''), usage }; }
   async step({ onText, signal }) {
+    const { content, calls, usage } = await this.request(this.messages, this.tools, { onText, signal });
+    // ids are made here, because Ollama's replies may have none and results must find their call later
+    const made = calls.map(c => ({ ...c, id: `call_${crypto.randomUUID()}` }));
+    this.messages.push({ role: 'assistant', content, tool_calls: made.length ? made : undefined });
+    const toolCalls = made.map(c => { const input = typeof c.function.arguments === 'string' ? safeJSON(c.function.arguments) : c.function.arguments; return { id: c.id, name: c.function.name, input, invalid: validateInput(c.function.name, input) }; });
+    return { stop: toolCalls.length ? 'tool_use' : 'end', toolCalls, usage };
+  }
+  async request(messages, tools, { onText, signal }) {
     let res;
-    try { res = await fetch(this.url + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: this.model, messages: this.messages, tools: this.tools, stream: true }), signal }); }
+    try { res = await fetch(this.url + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: this.model, messages, tools, stream: true }), signal }); }
     catch (e) { if (e.name === 'AbortError') throw Object.assign(new Error('Stopped.'), { aborted: true }); throw new Error(`Could not reach Ollama at ${this.url}. Is it running? Start it with OLLAMA_ORIGINS="chrome-extension://*" so the extension may connect.`); }
     if (res.status === 403) throw new Error('Ollama refused the extension. Restart Ollama with OLLAMA_ORIGINS="chrome-extension://*".');
-    if (!res.ok) throw Object.assign(new Error(`Ollama error ${res.status}: ${(await res.text()).slice(0, 200)}`), { retryable: res.status >= 500, maxRetries: 2 });
+    if (!res.ok) { const why = (await res.text()).slice(0, 200); throw Object.assign(new Error(`Ollama error ${res.status}: ${why}`), { retryable: res.status >= 500, maxRetries: 2, overflow: res.status === 400 && TOO_LONG.test(why) }); }
     const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '', content = '', usage = null; const calls = [];
     for (;;) {
       const { value, done } = await reader.read().catch(e => { throw e.name === 'AbortError' ? Object.assign(new Error('Stopped.'), { aborted: true }) : temporary('The connection to Ollama dropped.', { maxRetries: 2 }); }); if (done) break;
@@ -124,9 +152,7 @@ export class OllamaProvider {
         if (ev.done && ev.eval_count != null) usage = { input: ev.prompt_eval_count || 0, output: ev.eval_count, cached: 0, thinking: 0 };
       }
     }
-    this.messages.push({ role: 'assistant', content, tool_calls: calls.length ? calls : undefined });
-    const toolCalls = calls.map((c, n) => { const input = typeof c.function.arguments === 'string' ? safeJSON(c.function.arguments) : c.function.arguments; return { id: `call_${this.messages.length}_${n}`, name: c.function.name, input, invalid: validateInput(c.function.name, input) }; });
-    return { stop: toolCalls.length ? 'tool_use' : 'end', toolCalls, usage };
+    return { content, calls, usage };
   }
 }
 
@@ -153,7 +179,7 @@ function callHelper(request, { onEvent, signal } = {}) {
     const settle = fn => v => { pending.delete(rid); signal?.removeEventListener('abort', stop); fn(v); };
     const ok = settle(resolve), fail = settle(reject);
     pending.set(rid, { reject: fail, onMessage: m => {
-      if (m.type === 'error') return fail(Object.assign(new Error(m.message), { retryable: !!m.retryable }));
+      if (m.type === 'error') return fail(Object.assign(new Error(m.message), { retryable: !!m.retryable, overflow: !!m.overflow }));
       onEvent?.(m);
       if (m.type === 'done' || m.type === 'models') ok(m);
     } });
@@ -175,9 +201,13 @@ export function bridgeModels() {
 export class BridgeProvider {
   constructor({ model, label, system, saved }) { this.model = model; this.label = label || model || 'Local helper'; this.system = system; this.messages = []; this.kind = 'bridge'; restore(this, saved); }
   save() { return { kind: this.kind, messages: this.messages }; }
-  async canSeeImages() {
-    const { models, default_model } = await callHelper({ type: 'models' });
-    return models.find(m => m.id === (this.model || default_model))?.vision !== false;
+  get tools() { return AGENT_TOOLS; }
+  info() { return this.known ??= callHelper({ type: 'models' }).then(({ models, default_model }) => models.find(m => m.id === (this.model || default_model)) || {}).catch(e => { this.known = null; throw e; }); }
+  async canSeeImages() { return (await this.info()).vision !== false; }
+  async window() { return (await this.info().catch(() => ({}))).context_window || null; }
+  async complete(prompt, { signal }) {
+    let text = ''; const { usage = null } = await callHelper({ type: 'chat', model: this.model || null, system: 'You write short, exact notes.', messages: [{ role: 'user', text: prompt }], tools: [] }, { signal, onEvent: ev => { if (ev.type === 'text') text += ev.text; } });
+    return { text, usage };
   }
   addUser(text, images = []) { this.messages.push({ role: 'user', text, images: images.map(({ media_type, data }) => ({ media_type, data })) }); }
   addToolResults(results) {
@@ -189,10 +219,10 @@ export class BridgeProvider {
     }) });
   }
   async step({ onText, signal }) {
-    let text = ''; const calls = [];
+    let text = ''; const calls = [], seen = new Set(this.messages.flatMap(m => (m.tool_calls || []).map(c => c.id))); // some servers repeat ids
     const { finish, usage = null } = await callHelper({ type: 'chat', model: this.model || null, system: this.system, messages: this.messages, tools: AGENT_TOOLS }, { signal, onEvent: ev => {
       if (ev.type === 'text') { text += ev.text; onText?.(ev.text); }
-      if (ev.type === 'tool_call') calls.push({ id: ev.id, name: ev.name, args: ev.args, signature: ev.signature });
+      if (ev.type === 'tool_call') calls.push({ id: seen.has(ev.id) ? `local_${crypto.randomUUID()}` : ev.id, name: ev.name, args: ev.args, signature: ev.signature });
     } });
     if (text || calls.length) this.messages.push({ role: 'assistant', text, tool_calls: calls });
     if (calls.length) return { stop: 'tool_use', usage, toolCalls: calls.map(c => ({ id: c.id, name: c.name, input: c.args, invalid: validateInput(c.name, c.args) })) };
@@ -218,6 +248,8 @@ export class ChromeAIProvider {
     this.session = await LanguageModel.create({ signal, initialPrompts: [{ role: 'system', content: `${this.system}\n\nYou can call one tool per step. Tools:\n${list}\n\nAlways answer with JSON: {"tool": "<tool name or none>", "args": {…}, "reply": "<message for the user when tool is none>"}.` }] });
   }
   async canSeeImages() { return false; }
+  room() { const s = this.session, window = s?.contextWindow ?? s?.inputQuota; return window ? { window, used: s.contextUsage ?? s.inputUsage ?? 0 } : null; }
+  refresh() { this.session?.destroy?.(); this.session = null; }
   addUser(text) { this.pending = text; }
   addToolResults(results) { this.pending = results.map(r => `Result of ${r.name}${r.isError ? ' (error)' : ''}:\n${r.text.slice(0, 3500)}`).join('\n\n') + '\n\nContinue: call another tool or reply to the user.'; }
   async step({ onText, signal }) {
@@ -225,7 +257,7 @@ export class ChromeAIProvider {
     const schema = { type: 'object', properties: { tool: { type: 'string', enum: ['none', ...AGENT_TOOLS.map(t => t.name)] }, args: { type: 'object' }, reply: { type: 'string' } }, required: ['tool'] };
     let raw;
     try { raw = await this.session.prompt(this.pending, { responseConstraint: schema, signal }); }
-    catch (e) { if (e.name === 'AbortError') throw Object.assign(new Error('Stopped.'), { aborted: true }); throw new Error('Chrome built-in AI failed: ' + e.message); }
+    catch (e) { if (e.name === 'AbortError') throw Object.assign(new Error('Stopped.'), { aborted: true }); throw Object.assign(new Error('Chrome built-in AI failed: ' + e.message), { overflow: e.name === 'QuotaExceededError' }); }
     const r = safeJSON(raw) || { tool: 'none', reply: raw };
     if (r.tool && r.tool !== 'none') return { stop: 'tool_use', toolCalls: [{ id: 'nano_' + Date.now(), name: r.tool, input: r.args || {}, invalid: validateInput(r.tool, r.args || {}) }] };
     onText?.(r.reply || '(no reply)');

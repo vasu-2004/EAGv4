@@ -20,7 +20,7 @@ const cell = t => String(t).replace(/\|/g, '\\|').replace(/\s+/g, ' ');
 
 export class RunLog {
   constructor({ version, model, request, sent, system, tools, files = [] }) {
-    Object.assign(this, { version, model, request, sent, system, tools, files, id: crypto.randomUUID(), started: new Date(), calls: [], outcome: 'Finished', away: 0, breaks: [], retries: 0 });
+    Object.assign(this, { version, model, request, sent, system, tools, files, id: crypto.randomUUID(), started: new Date(), calls: [], outcome: 'Finished', away: 0, breaks: [], retries: 0, compressions: [] });
   }
   /** A log that was saved or sent as plain data. */
   static from(o) { return Object.assign(Object.create(RunLog.prototype), o, { started: new Date(o.started) }); }
@@ -52,9 +52,10 @@ export class RunLog {
         `| Model calls | ${t.calls} |`, `| Tool calls | ${t.tools} |`, `| Tools used | ${Object.entries(used).map(([k, c]) => `\`${k}\`${c > 1 ? ` ×${c}` : ''}`).join(', ') || 'none'} |`,
         ...(this.retries ? [`| Retries | ${plural(this.retries, 'model call')} repeated after a temporary error |`] : []),
         ...(this.breaks.length ? [`| Resumed | ${this.breaks.map(b => `after model call ${b.call} (${b.why} for ${secs(b.to - b.from)})`).join(', ')} |`] : []),
+        ...(this.compressions?.length ? [`| Context compressed | ${this.compressions.map(c => `before model call ${c.call + 1} (about ${n(c.before)}${c.after ? ` → ${n(c.after)}` : ''} tokens)`).join(', ')} |`] : []),
         `| Tokens | ${t.reported ? `**${n(t.input + t.output)}** (${n(t.input)} input, ${n(t.output)} output)` : 'Not reported by this model'} |`,
         ...(this.files.length ? [`| Files made | ${this.files.map(f => cell(f)).join(', ')} |`] : []), `| Toolnest | v${this.version} |`].join('\n'));
-    out.push('## Token use per model call', 'Every call sends the whole conversation so far (requests, replies, tool calls and tool results), so the input grows with each step. Cached tokens are part of the input, and thinking tokens are part of the output.',
+    out.push('## Token use per model call', 'Every call sends the whole conversation so far (requests, replies, tool calls and tool results), so the input grows with each step. A long conversation is compressed first: old results are shortened and, if needed, summarized by an extra model call. This log always shows the full results. Cached tokens are part of the input, and thinking tokens are part of the output.',
       ['| Call | Messages sent | Input | of which cached | Output | of which thinking | Time |', '|---:|---:|---:|---:|---:|---:|---:|',
         ...this.calls.map((c, i) => `| ${i + 1} | ${c.messages ?? '–'} | ${c.usage ? `${n(c.usage.input)} | ${n(c.usage.cached)} | ${n(c.usage.output)} | ${n(c.usage.thinking)}` : '– | – | – | –'} | ${secs(c.ms)} |`),
         ...(t.reported ? [`| **Total** | | **${n(t.input)}** | ${n(t.cached)} | **${n(t.output)}** | ${n(t.thinking)} | |`] : [])].join('\n'));
@@ -62,9 +63,9 @@ export class RunLog {
       `<details><summary>System prompt and the ${this.tools.length} tools offered</summary>\n\n${block(this.system)}\n\nTools: ${this.tools.map(x => `\`${x}\``).join(', ')}\n\n</details>`);
     out.push('## Step by step');
     this.calls.forEach((c, i) => {
-      out.push(`### Model call ${i + 1}`);
+      out.push(`### Model call ${i + 1}${c.kind === 'summary' ? ': notes that replace the earlier conversation' : ''}`);
       if (c.thinking) out.push('**Reasoning summary:**', quoteLines(c.thinking));
-      if (c.text.trim()) out.push(c.tools.length ? '**Agent says:**' : '**Answer:**', quoteLines(c.text));
+      if (c.text.trim()) out.push(c.kind === 'summary' ? '**Notes:**' : c.tools.length ? '**Agent says:**' : '**Answer:**', quoteLines(c.text));
       if (c.note) out.push(`*${c.note}*`);
       c.tools.forEach((k, j) => {
         out.push(`#### Tool call ${i + 1}.${j + 1}: \`${k.name}\``, `${k.title ?? titleOf(k)} · **${STATE[k.state] || k.state}** · ${secs(k.ms)}${k.approval ? ` · ${k.approval}` : ''}`,

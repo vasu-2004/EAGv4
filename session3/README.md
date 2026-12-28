@@ -2,7 +2,7 @@
 
 Toolnest is a Chrome extension (Manifest V3) with 76 everyday tools for images, PDFs, data, text and web pages. Every tool runs inside the extension, on your own computer, and nothing is uploaded. A built-in AI agent in the side panel can use those tools and your open tabs for you.
 
-**Contents:** [Set it up](#set-it-up) · [Where things are](#where-things-are) · [Tools](#tools) · [What the agent can do](#what-you-can-ask-the-agent-to-do) · [Examples](#examples-and-the-tools-the-agent-used) · [Logs and tokens](#save-a-log-of-any-request) · [The AI agent](#the-ai-agent) · [Durability](#durability) · [Privacy](#privacy) · [Development](#development)
+**Contents:** [Set it up](#set-it-up) · [Where things are](#where-things-are) · [Tools](#tools) · [What the agent can do](#what-you-can-ask-the-agent-to-do) · [Examples](#examples-and-the-tools-the-agent-used) · [Logs and tokens](#save-a-log-of-any-request) · [The AI agent](#the-ai-agent) · [Durability](#durability) · [Context compression](#long-chats-context-compression) · [Privacy](#privacy) · [Development](#development)
 
 ## Set it up
 
@@ -204,10 +204,11 @@ Compress PDF works by turning pages into images, so its text can no longer be se
 
 ## What you can ask the agent to do
 
-The agent has 21 tools of its own. Two of them, `run_text_tool` and `run_file_tool`, let it run the everyday tools above.
+The agent has 22 tools of its own. Two of them, `run_text_tool` and `run_file_tool`, let it run the everyday tools above.
 
 | You want to | Agent tools |
 |---|---|
+| Look at an earlier result again in a long chat | `read_earlier_result` |
 | Find and run an everyday tool | `find_tools`, `run_text_tool`, `run_file_tool` |
 | Read a page or compare tabs | `read_page`, `find_in_page`, `page_links`, `page_metadata`, `screenshot_page`, `list_tabs`, `switch_tab`, `open_tab` |
 | Act on a page | `list_page_elements`, `page_action`, `scroll_page`, `highlight_in_page` |
@@ -273,7 +274,7 @@ A small helper in `bridge/` holds your API key or Google sign-in, so neither is 
 2. Run the setup once from `session3`: `python bridge/install.py` (`python3` on macOS and Linux). Run it again only if you move the folder.
 3. In the agent, open ⚙, choose **Gemini / Vertex AI / your own model**, pick a model and click **Save**.
 
-To use other models, create `bridge/models.local.json` (start from `bridge/models.example.json`). It replaces the built-in list in `bridge/models.json`. `model` is the provider's exact model id, and you can also set `temperature`, `max_output_tokens`, `thinking_budget` (Gemini), `vision` (set it to `false` if the model can't see images) and `request_options`. If your server rejects `stream_options`, set it to `null` inside `request_options`; the log then won't show tokens. After changing the list or `.env`, open ⚙ in the agent and click **Save**.
+To use other models, create `bridge/models.local.json` (start from `bridge/models.example.json`). It replaces the built-in list in `bridge/models.json`. `model` is the provider's exact model id, and you can also set `temperature`, `max_output_tokens`, `thinking_budget` (Gemini), `context_window` (the model's or server's limit in tokens; set it if it is below about 70,000, so that long chats are compressed in time), `vision` (set it to `false` if the model can't see images) and `request_options`. If your server rejects `stream_options`, set it to `null` inside `request_options`; the log then won't show tokens. After changing the list or `.env`, open ⚙ in the agent and click **Save**.
 
 The setup registers the helper with Google Chrome for your user account only, and only Toolnest can start it. To undo it, run `python bridge/install.py --remove`. `.env` and `models.local.json` are ignored by Git.
 
@@ -308,6 +309,18 @@ Things to know:
 - Each task works on the tab it started on, so you can use other tabs meanwhile. Keep the task's tab open.
 - All Chrome windows share one chat, and one task runs at a time.
 - There is no limit on the number of steps. A task runs until it is done or you press **Stop**, so keep an eye on token use for big tasks.
+
+## Long chats: context compression
+
+The model gets the whole conversation again on every step, so long tasks would get slower, cost more and in the end not fit. When a request would be over about 50,000 tokens (or 70% of the limit of a smaller model), the agent compresses it first:
+
+1. **Shortens old results.** Long tool results older than the last 3 rounds become a short note with their step number and first lines. This needs no model call.
+2. **Summarizes, if that is not enough.** The same model writes notes about the older part, and the newest part stays word for word. Your own requests, the file list and the task's tab are added by code, so the notes cannot lose them.
+3. **Tells the agent.** It gets a message saying what was compressed and that nothing was undone. The timeline shows a line with the tokens before and after.
+
+Only what is sent to the model gets smaller. The chat on your disk, the timeline and **Save log** keep every result in full. When the agent needs an exact earlier result, it calls `read_earlier_result`, which reads it from that saved chat without opening the page again. The exception is screenshots the agent took: once an old one is dropped, it has to take a new one.
+
+Token counts are estimates, corrected with what the model reports. For Ollama, the limit is the context size it loaded the model with; if that is small (4,096 is common), raise it with `OLLAMA_CONTEXT_LENGTH`, because the agent's instructions and tools alone need a few thousand tokens. Chrome built-in AI has little room, so it starts again from a short retelling of the chat.
 
 ## Privacy
 

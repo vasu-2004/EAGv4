@@ -41,7 +41,7 @@ class Host(unittest.TestCase):
             p.stdin.close()  # Chrome disconnecting must stop the helper
             self.assertEqual(p.wait(timeout=10), 0)
         self.assertEqual((reply['rid'], reply['type']), (1, 'models'))
-        self.assertEqual(set(reply['models'][0]), {'id', 'label', 'vision'})  # no private options
+        self.assertEqual(set(reply['models'][0]), {'id', 'label', 'vision', 'context_window'})  # no private options
 
     def test_example_config_is_valid(self):
         llm.Configuration.model_validate(json.loads((llm.ROOT / 'models.example.json').read_text()))
@@ -93,6 +93,9 @@ class Gemini(unittest.TestCase):
         for code, again in ((429, True), (503, True), (400, False), (403, False)):
             reply = error(llm.errors.APIError(code, {'error': {'message': 'x', 'status': 's'}}))
             self.assertEqual((reply['type'], bool(reply.get('retryable'))), ('error', again), code)
+        for message, long in (('The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).', True), ('Invalid argument', False)):
+            reply = error(llm.errors.APIError(400, {'error': {'message': message, 'status': 's'}}))
+            self.assertEqual((bool(reply.get('overflow')), bool(reply.get('retryable'))), (long, False))
         reply = error(google.auth.exceptions.TransportError('offline'))
         self.assertTrue(reply['retryable'])
         self.assertNotIn('gcloud auth', reply['message'])
@@ -126,6 +129,24 @@ class OpenAICompatible(unittest.TestCase):
         self.assertEqual([m['role'] for m in seen['messages']], ['system', 'user', 'assistant', 'tool', 'user'])
         self.assertEqual([p['type'] for p in seen['messages'][1]['content']], ['image_url', 'text'])
         self.assertEqual(llm.openai_messages('s', HISTORY, vision=False)[1]['content'], 'hi')
+
+    def test_too_long_is_flagged(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers['content-length']))
+                self.send_response(400); self.end_headers()
+                self.wfile.write(b'{"error": {"message": "This model\'s maximum context length is 8192 tokens."}}')
+
+            def log_message(self, *_):
+                pass
+        web = HTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        try:
+            model = llm.Model(id='m', label='M', provider='openai_compatible', model='x', base_url=f'http://127.0.0.1:{web.server_port}/v1', context_window=8192)
+            reply, = llm.chat(model, 's', HISTORY, [])
+        finally:
+            web.shutdown(); web.server_close()
+        self.assertEqual((reply['type'], reply['overflow'], bool(reply.get('retryable'))), ('error', True, False))
 
 
 if __name__ == '__main__':

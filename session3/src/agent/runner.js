@@ -1,6 +1,7 @@
 // The agent loop, without any interface. Every step is saved before the next one starts, so a task can continue
 // after the panel closes, the worker restarts or Chrome crashes. Everything it needs comes in through `deps`.
 import { RunLog } from './log.js';
+import { LIMIT, estimate, shapeOf, shorten, cutResults, cutPoint, readable, summaryPrompt, opening, notice, rebuild } from './compress.js';
 
 export const MAX_RETRIES = 5, MAX_IMAGES = 8;
 const MAX_PARTS = 10; // parts of one reply; stops a model that repeats itself without end
@@ -19,7 +20,7 @@ export const retryDelay = (attempt, e = {}) => e.retryAfter ? Math.min(60000, e.
 
 /**
  * deps: { store: {loadChat, saveChat, clearAll, putFile}, makeProvider(saved) → provider, executeTool(name, input, ctx), autoApprove() → bool,
- *   modelImage(file) → {media_type, data}, findTab(tab|null) → {id, url, title}|null, emit(event), version, toolNames, sleep?, limits? }
+ *   modelImage(file) → {media_type, data}, findTab(tab|null) → {id, url, title}|null, emit(event), version, toolNames, sleep?, limits?, compressAt? }
  */
 export class Runner {
   constructor(deps) { this.deps = deps; this.chat = newChat(); this.provider = null; this.abort = null; this.waiter = null; this.driving = null; }
@@ -67,7 +68,7 @@ export class Runner {
     const files = uploads.map(u => this.register(u, 'user', chat));
     this.add({ type: 'user', text, files }, chat);
     chat.run = new RunLog({ version: this.deps.version, model: '', request: text, sent: '', system: '', tools: this.deps.toolNames });
-    Object.assign(chat, { inbox: { text, files }, step: 0, cautious: false, restarts: 0, note: '', tab: await this.deps.findTab(null).catch(() => null) });
+    Object.assign(chat, { inbox: { text, files }, step: 0, summaryAfter: 0, cautious: false, restarts: 0, note: '', tab: await this.deps.findTab(null).catch(() => null) });
     await this.save(chat); this.drive(); return true;
   }
   /** Approve or decline the action that is waiting. */
@@ -114,7 +115,7 @@ export class Runner {
     return this.driving = done;
   }
   async loop(chat, signal) {
-    let outcome = '', failed = '', parts = 0;
+    let outcome = '', failed = '', parts = 0, squeezed = false;
     if (chat.status !== 'running') this.setStatus('running', '', chat);
     try {
       const saved = chat.provider;
@@ -136,10 +137,17 @@ export class Runner {
           p.addUser([retell ? this.retold(chat) : '', chat.note].filter(Boolean).join('\n\n')); retell = false; chat.note = ''; await this.save(chat);
         }
         if (signal.aborted) throw Object.assign(new Error('Stopped.'), { aborted: true });
-        const res = await this.ask(chat, p, signal);
+        await this.compress(chat, p, signal); if (chat !== this.chat) return;
+        let res;
+        try { res = await this.ask(chat, p, signal); squeezed = false; }
+        catch (e) {
+          if (!e?.overflow) throw e;
+          if (!squeezed && await this.compress(chat, p, signal, true)) { squeezed = true; continue; }
+          throw new Error(`This chat is too long for the model, even after compressing it. Start a new chat, or pick a model with a larger context in settings (⚙). (${e.message})`);
+        }
         chat.step++; chat.restarts = 0;
         if (res.note) this.add({ type: 'note', text: res.note }, chat);
-        if (res.toolCalls.length) chat.pending = { calls: res.toolCalls.map(c => ({ ...c, phase: 'new', item: this.add({ type: 'step', name: c.name, input: c.input, state: 'queued' }, chat).id })) };
+        if (res.toolCalls.length) chat.pending = { calls: res.toolCalls.map(c => ({ ...c, phase: 'new', item: this.add({ type: 'step', call: c.id, name: c.name, input: c.input, state: 'queued' }, chat).id })) };
         parts = res.stop === 'length' ? parts + 1 : 0;
         if (parts >= MAX_PARTS) { this.add({ type: 'note', text: 'This reply is extremely long, so it was ended here.' }, chat); break; }
         if (parts) p.addUser(CUT_OFF);
@@ -174,19 +182,25 @@ export class Runner {
     chat.run.sent = before ? `[Earlier in this chat:]\n\n${before}\n\n[The user’s new message:]\n${sent}` : sent;
     p.addUser(chat.run.sent, images); chat.inbox = null; chat.note = ''; await this.save(chat);
   }
-  /** One model call. Temporary failures are retried; a half-finished reply is thrown away first. */
-  async ask(chat, p, signal) {
-    for (let attempt = 0; ; attempt++) {
-      const call = chat.run.startCall(p.messages?.length), draft = {};
+  /** One model call. */
+  ask(chat, p, signal) {
+    return this.retrying(chat, p.messages?.length, signal, async call => {
+      const draft = {}, size = p.messages ? this.rawSize(p) : 0;
       const show = (type, d) => { if (!draft[type]) draft[type] = this.add({ type, text: '', draft: true }, chat); this.update(draft[type], { text: draft[type].text + d }, chat); };
-      try {
-        const res = await p.step({ signal, onThinking: d => { call.thinking += d; show('thinking', d); }, onText: d => { call.text += d; show('text', d); } });
-        Object.assign(call, { ms: Date.now() - call.at, usage: res.usage, note: res.note });
-        this.remove(i => i.type === 'retry', chat);
-        if (draft.thinking) this.update(draft.thinking, { draft: false }, chat);
-        if (draft.text) this.update(draft.text, { draft: false, say: !!res.toolCalls.length }, chat); // text before a tool call is a progress note
-        return res;
-      } catch (e) {
+      const res = await p.step({ signal, onThinking: d => { call.thinking += d; show('thinking', d); }, onText: d => { call.text += d; show('text', d); } });
+      Object.assign(call, { ms: Date.now() - call.at, usage: res.usage, note: res.note });
+      if (size && res.usage?.input) chat.ratio = Math.min(3, Math.max(0.7, res.usage.input / size)); // how far off the estimate was
+      if (draft.thinking) this.update(draft.thinking, { draft: false }, chat);
+      if (draft.text) this.update(draft.text, { draft: false, say: !!res.toolCalls.length }, chat); // text before a tool call is a progress note
+      return res;
+    });
+  }
+  /** Temporary failures are retried; a half-finished reply is thrown away first. */
+  async retrying(chat, messages, signal, once) {
+    for (let attempt = 0; ; attempt++) {
+      const call = chat.run.startCall(messages);
+      try { const res = await once(call); this.remove(i => i.type === 'retry', chat); return res; }
+      catch (e) {
         call.ms = Date.now() - call.at;
         const again = !e.aborted && !signal.aborted && e.retryable && attempt < (e.maxRetries ?? MAX_RETRIES);
         this.remove(i => i.type === 'retry' || (again && i.draft), chat); for (const i of chat.items) delete i.draft;
@@ -197,6 +211,65 @@ export class Runner {
         await this.pause(ms, signal);
       }
     }
+  }
+
+  // ---- Context compression. It changes only the model's history; chat.items and the logs keep everything. ----
+  rawSize(p, messages = p.messages) { return estimate(p.system) + estimate(p.tools || []) + estimate(messages); }
+  /** Make the history smaller when it is over the limit, or (`hard`) when the model refused it. → whether anything changed */
+  async compress(chat, p, signal, hard = false) {
+    if (p.refresh) return this.refresh(chat, p, hard);
+    if (!shapeOf(p.kind) || p.messages.at(-1)?.role === 'assistant') return false;
+    const ratio = chat.ratio || 1, tokens = v => Math.round(estimate(v) * ratio), size = m => Math.round(this.rawSize(p, m) * ratio), before = size(p.messages), base = size([]);
+    const window = await p.window?.(); if (chat !== this.chat) return false;
+    let limit = Math.min(this.deps.compressAt ?? LIMIT, window ? Math.max(window * 0.7, base + 1500) : Infinity);
+    if (hard) limit = Math.min(limit, base + (before - base) / 2); else if (before <= limit) return false;
+    const steps = chat.items.filter(i => i.type === 'step'), byCall = new Map(steps.map((i, n) => [i.call, { step: n + 1, name: i.name, result: i.result }]));
+    const find = id => { const hit = id && byCall.get(id); return hit?.result == null ? null : hit; };
+    const old = p.messages; let { messages, steps: shortened } = shorten(p.kind, old, find, hard ? 1 : undefined), summary = '', summarized = 0;
+    if (size(messages) > limit * 0.6 && (hard || !(chat.step < chat.summaryAfter))) {
+      const at = cutPoint(p.kind, messages, (limit - base) * 0.2, tokens), part = old.slice(0, at);
+      if (tokens(part) - (old[0].role === 'system' ? tokens(old[0]) : 0) > Math.min(3000, (limit - base) * 0.2)) {
+        const wait = this.add({ type: 'compress', text: 'Compressing the earlier conversation…', draft: true }, chat);
+        try {
+          const prompt = summaryPrompt(readable(p.kind, part, find, limit * 0.8, tokens));
+          summary = await this.retrying(chat, 1, signal, async call => { call.kind = 'summary'; const r = await p.complete(prompt, { signal }); Object.assign(call, { ms: Date.now() - call.at, usage: r.usage, text: r.text }); if (!r.text.trim()) throw new Error('The model sent an empty summary.'); return r.text; });
+        } catch (e) {
+          if (e.aborted) throw e;
+          chat.run.calls.at(-1).note = `The summary failed: ${e.message}`; chat.summaryAfter = chat.step + 5; // go on without it, and do not try on every step
+        } finally { this.remove(i => i === wait || i.id === wait.id, chat); }
+        if (chat !== this.chat) return false;
+        if (summary) {
+          const shape = shapeOf(p.kind); summarized = Math.max(0, ...part.flatMap(m => shape.results(m)).map(r => find(r.id)?.step || 0), chat.summarized || 0);
+          messages = rebuild(p.kind, messages, at, opening({ requests: chat.items.filter(i => i.type === 'user').map(i => i.text), files: chat.files, tab: chat.tab, summary }));
+          shortened = shortened.filter(n => n > summarized);
+        }
+      }
+    }
+    for (const max of [40000, 20000, 10000, 5000, 2000, 1000]) { if (size(messages) <= limit) break; const cut = cutResults(p.kind, messages, find, max); messages = cut.messages; shortened = [...shortened, ...cut.steps]; }
+    if (!shortened.length && !summary) return false;
+    messages = [...messages]; messages.push(shapeOf(p.kind).append(messages.pop(), notice({ shortened, summarized })));
+    p.messages = messages; if (summary) chat.summarized = summarized;
+    await this.compressed(chat, before, size(messages), summary); return true;
+  }
+  /** A model that keeps its own history (Chrome built-in AI) starts again from a short retelling when it is nearly full. */
+  async refresh(chat, p, hard) {
+    const room = p.room(); if (!room || (!hard && room.used <= room.window * 0.7)) return false;
+    const last = chat.items.findLast(i => i.type === 'user')?.text || '';
+    p.refresh(); p.addUser(`${notice({})}
+
+The user’s request: ${last.slice(0, 2000)}
+
+What happened so far:
+${transcript(chat.items, Math.max(1500, Math.round(room.window * 0.6)))}
+
+[Continue with the user’s request.]`);
+    await this.compressed(chat, room.used); return true;
+  }
+  async compressed(chat, before, after, summary = '') {
+    const n = x => x.toLocaleString('en-US');
+    (chat.run.compressions ??= []).push({ call: chat.run.calls.length, before, after, summary });
+    this.add({ type: 'compress', text: `Compressed the earlier conversation to save tokens${after ? `: about ${n(before)} → ${n(after)}` : ''}. The full chat is still saved.` }, chat);
+    await this.save(chat); // old history until here, new history from here
   }
   pause(ms, signal) {
     if (this.deps.sleep) return this.deps.sleep(ms);
@@ -225,6 +298,7 @@ export class Runner {
       files: new Map(chat.files.map(f => [f.id, f])), tab: chat.tab,
       autoApprove: await this.deps.autoApprove() && !chat.cautious, // after an unclear outcome, always ask
       setTab: tab => { chat.tab = tab; },
+      earlier: n => { const s = chat.items.filter(i => i.type === 'step')[n - 1]; return s?.result == null ? null : { name: s.name, result: s.result }; },
       addFile: async (blob, name, note, origin = 'tool') => { current(); return ctx.keepFile({ ...await this.deps.store.putFile(blob, name), note }, origin); },
       keepFile: (stored, origin = 'tool') => { current(); const id = this.register(stored, origin, chat), f = chat.files.find(x => x.id === id); ctx.files.set(id, f); return f; },
       confirm: async text => { clock(false); const ok = await this.approval(chat, item, text, signal); current(); declined = !ok; clock(true); return ok; },

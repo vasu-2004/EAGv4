@@ -66,6 +66,7 @@ const TITLE = {
   find_tools: v => `Search tools for ${quote(v.query)}`,
   run_text_tool: v => `Run ${toolName(v.tool_id)}`,
   run_file_tool: v => `Run ${toolName(v.tool_id)} on ${plural([].concat(v.file_ids || []).length, 'file')}`,
+  read_earlier_result: v => `Look at step ${v.step} again`,
   list_files: () => 'Check the files in this chat',
   save_text_file: v => `Save ${v.filename}`,
   make_qr_code: v => `Make a QR code for ${quote(v.text)}`,
@@ -99,6 +100,7 @@ const clipped = t => t.length > MAX_SHOWN ? t.slice(0, MAX_SHOWN) + `\n… ${t.l
 const VIEWS = {
   user: i => ({ node: el('div', { class: 'msg user' }, el('div', {}, i.text, i.files?.length ? fileChips(filesOf(i.files)) : null)) }),
   note: i => ({ node: el('div', { class: 'msg note' }, i.text) }),
+  compress: i => ({ node: el('div', { class: 'msg note' }, i.text) }),
   retry: i => ({ node: el('div', { class: 'msg note retry' }, i.text) }),
   error: i => ({ node: el('div', { class: 'msg error' }, i.text) }),
   text: () => { const node = el('div', { class: 'msg assistant' }); return { node, update: i => { node.replaceChildren(renderMarkdown(i.text)); node.classList.toggle('step', !!i.say); node.classList.toggle('say', !!i.say); } }; },
