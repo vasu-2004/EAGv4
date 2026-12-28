@@ -2,7 +2,9 @@
 // after the panel closes, the worker restarts or Chrome crashes. Everything it needs comes in through `deps`.
 import { RunLog } from './log.js';
 
-export const MAX_STEPS = 25, MAX_RETRIES = 5, MAX_IMAGES = 8;
+export const MAX_RETRIES = 5, MAX_IMAGES = 8;
+const MAX_PARTS = 10; // parts of one reply; stops a model that repeats itself without end
+const CUT_OFF = '[Your reply was cut off by the length limit. Continue exactly where it stopped. Do not repeat anything or mention this.]';
 const LONG = new Set(['run_file_tool', 'download_files', 'capture_page_images', 'save_to_downloads']);
 const UNKNOWN = 'Outcome unknown: the agent was interrupted while doing this, so it may or may not have happened. It was not repeated. Check first (for example with read_page, list_page_elements, screenshot_page or list_tabs), and only do it again if it clearly did not happen.';
 const size = n => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
@@ -112,7 +114,7 @@ export class Runner {
     return this.driving = done;
   }
   async loop(chat, signal) {
-    let outcome = '', failed = '';
+    let outcome = '', failed = '', parts = 0;
     if (chat.status !== 'running') this.setStatus('running', '', chat);
     try {
       const saved = chat.provider;
@@ -134,12 +136,14 @@ export class Runner {
           p.addUser([retell ? this.retold(chat) : '', chat.note].filter(Boolean).join('\n\n')); retell = false; chat.note = ''; await this.save(chat);
         }
         if (signal.aborted) throw Object.assign(new Error('Stopped.'), { aborted: true });
-        if (chat.step >= MAX_STEPS) { outcome = `Paused after ${MAX_STEPS} steps`; this.add({ type: 'note', text: `${outcome}. Say “continue” to keep going.` }, chat); break; }
         const res = await this.ask(chat, p, signal);
         chat.step++; chat.restarts = 0;
         if (res.note) this.add({ type: 'note', text: res.note }, chat);
         if (res.toolCalls.length) chat.pending = { calls: res.toolCalls.map(c => ({ ...c, phase: 'new', item: this.add({ type: 'step', name: c.name, input: c.input, state: 'queued' }, chat).id })) };
-        if (res.stop !== 'pause' && !res.toolCalls.length) break; // the last reply is saved together with the end of the task
+        parts = res.stop === 'length' ? parts + 1 : 0;
+        if (parts >= MAX_PARTS) { this.add({ type: 'note', text: 'This reply is extremely long, so it was ended here.' }, chat); break; }
+        if (parts) p.addUser(CUT_OFF);
+        else if (res.stop !== 'pause' && !res.toolCalls.length) break; // the last reply is saved together with the end of the task
         await this.save(chat); // the reply and the calls it asks for are saved together
       }
     } catch (e) {

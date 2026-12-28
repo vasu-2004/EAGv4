@@ -1,7 +1,7 @@
 // Model back-ends for the agent. Each keeps its own conversation history and exposes:
 //   save() → plain data that the next `history` can continue from, continued: false until it has the chat's history,
 //   errors carry retryable (and retryAfter in seconds, maxRetries) when trying again may help,
-//   addUser(text, images:[{media_type, data}]), canSeeImages(), step({ onText, onThinking, signal }) → { toolCalls:[{id,name,input}], stop, note, usage: {input, output, cached, thinking} or null }, addToolResults(results)
+//   addUser(text, images:[{media_type, data}]), canSeeImages(), step({ onText, onThinking, signal }) → { toolCalls:[{id,name,input}], stop ('length': cut off, the runner asks for the rest), note, usage: {input, output, cached, thinking} or null }, addToolResults(results)
 import Anthropic from '@anthropic-ai/sdk';
 import { AGENT_TOOLS, validateInput } from './tools.js';
 
@@ -11,6 +11,7 @@ export const CLAUDE_MODELS = [
   ['claude-haiku-5-5', 'Claude Haiku 5.5 (cheapest)'],
 ];
 
+const NO_ROOM = 'The model reached its length limit before it could answer. Try a smaller request, or pick another model.';
 /** An error that is worth trying again. */
 const temporary = (message, extra) => Object.assign(new Error(message), { retryable: true }, extra);
 const dropped = e => e instanceof TypeError || /network|terminated|fetch/i.test(e?.message || ''); // the connection broke mid-reply
@@ -67,7 +68,11 @@ export class ClaudeProvider {
       case 'tool_use': return { stop: 'tool_use', toolCalls: msg.content.filter(b => b.type === 'tool_use').map(b => ({ id: b.id, name: b.name, input: b.input, invalid: validateInput(b.name, b.input) })) };
       case 'pause_turn': return { stop: 'pause', toolCalls: [] };
       case 'end_turn': case 'stop_sequence': return { stop: 'end', toolCalls: [] };
-      case 'max_tokens': return { stop: 'end', toolCalls: [], note: 'The reply hit the length limit. Ask me to continue.' };
+      case 'max_tokens': { // keep only the finished text: a half-written tool call would make the history invalid
+        const content = msg.content.filter(b => b.type === 'text' && b.text.trim()); this.messages.pop();
+        if (!content.length) return { stop: 'end', toolCalls: [], note: NO_ROOM };
+        this.messages.push({ role: 'assistant', content }); return { stop: 'length', toolCalls: [] };
+      }
       case 'refusal': { this.messages.pop(); return { stop: 'end', toolCalls: [], note: `The model declined this request${msg.stop_details?.explanation ? ': ' + msg.stop_details.explanation : '.'}` }; }
       default: return { stop: 'end', toolCalls: [], note: `Stopped (${msg.stop_reason}).` };
     }
@@ -191,7 +196,8 @@ export class BridgeProvider {
     } });
     if (text || calls.length) this.messages.push({ role: 'assistant', text, tool_calls: calls });
     if (calls.length) return { stop: 'tool_use', usage, toolCalls: calls.map(c => ({ id: c.id, name: c.name, input: c.args, invalid: validateInput(c.name, c.args) })) };
-    const note = finish === 'length' ? 'The reply hit the length limit. Ask me to continue.' : finish !== 'stop' ? `The model stopped early (${finish || 'no reason given'}). Try rephrasing, or pick another model.` : text ? undefined : 'The model sent an empty reply. Try again, or pick another model.';
+    if (finish === 'length' && text) return { stop: 'length', toolCalls: [], usage };
+    const note = finish === 'length' ? NO_ROOM : finish !== 'stop' ? `The model stopped early (${finish || 'no reason given'}). Try rephrasing, or pick another model.` : text ? undefined : 'The model sent an empty reply. Try again, or pick another model.';
     return { stop: 'end', toolCalls: [], note, usage };
   }
 }

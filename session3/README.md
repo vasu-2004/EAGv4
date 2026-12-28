@@ -307,7 +307,7 @@ Things to know:
 - Nothing runs while Chrome is closed.
 - Each task works on the tab it started on, so you can use other tabs meanwhile. Keep the task's tab open.
 - All Chrome windows share one chat, and one task runs at a time.
-- A task pauses after 25 steps. Say "continue" to go on.
+- There is no limit on the number of steps. A task runs until it is done or you press **Stop**, so keep an eye on token use for big tasks.
 
 ## Privacy
 

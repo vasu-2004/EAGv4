@@ -19,7 +19,7 @@ function world(script, extra = {}) {
         const n = p.messages.filter(m => 'reply' in m).length, s = script[n]; w.asked.push(n);
         const r = typeof s === 'function' ? await s({ onText, signal, w, p }) : s;
         if (r.text) onText(r.text);
-        p.messages.push({ reply: n }); return { toolCalls: r.calls || [], usage: { input: 1, output: 1, cached: 0, thinking: 0 } };
+        p.messages.push({ reply: n }); return { stop: r.stop, toolCalls: r.calls || [], usage: { input: 1, output: 1, cached: 0, thinking: 0 } };
       } };
     return p;
   };
@@ -140,3 +140,12 @@ test('runner: New chat while a tool runs leaves nothing behind', async () => {
 });
 
 test('transcript keeps the newest part', () => { assert.match(transcript([{ type: 'user', text: 'a'.repeat(100) }, { type: 'text', text: 'end' }], 20), /^\[Earlier part left out\][\s\S]*end$/); });
+
+test('runner: no step limit, and a cut-off reply carries on by itself', async () => {
+  const w = world([...Array.from({ length: 60 }, () => ({ calls: [call('read')] })), { text: 'Part 1', stop: 'length' }, { text: 'Part 2' }]), r = w.runner();
+  await r.send('go'); await settled(r);
+  assert.equal(w.reads, 60); assert.equal(w.asked.length, 62); assert.equal(r.chat.status, 'idle');
+  assert.deepEqual(r.chat.items.filter(i => i.type === 'text').map(i => i.text), ['Part 1', 'Part 2']); assert.ok(!r.chat.items.some(i => i.type === 'note'));
+  const loop = world(Array.from({ length: 50 }, () => ({ text: 'again', stop: 'length' }))), r2 = loop.runner();
+  await r2.send('go'); await settled(r2); assert.equal(loop.asked.length, 10); // a model that never ends its reply is stopped
+});
