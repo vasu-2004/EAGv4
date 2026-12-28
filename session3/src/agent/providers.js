@@ -1,4 +1,6 @@
 // Model back-ends for the agent. Each keeps its own conversation history and exposes:
+//   save() → plain data that the next `history` can continue from, continued: false until it has the chat's history,
+//   errors carry retryable (and retryAfter in seconds, maxRetries) when trying again may help,
 //   addUser(text, images:[{media_type, data}]), canSeeImages(), step({ onText, onThinking, signal }) → { toolCalls:[{id,name,input}], stop, note, usage: {input, output, cached, thinking} or null }, addToolResults(results)
 import Anthropic from '@anthropic-ai/sdk';
 import { AGENT_TOOLS, validateInput } from './tools.js';
@@ -9,14 +11,22 @@ export const CLAUDE_MODELS = [
   ['claude-haiku-5-5', 'Claude Haiku 5.5 (cheapest)'],
 ];
 
+/** An error that is worth trying again. */
+const temporary = (message, extra) => Object.assign(new Error(message), { retryable: true }, extra);
+const dropped = e => e instanceof TypeError || /network|terminated|fetch/i.test(e?.message || ''); // the connection broke mid-reply
+/** Continue a saved history when it came from the same kind of provider. */
+function restore(p, saved) { p.continued = saved?.kind === p.kind; if (p.continued) p.messages = saved.messages; }
+
 // ---------------- Claude (Anthropic API, your own key) ----------------
 export class ClaudeProvider {
-  constructor({ apiKey, model = 'claude-opus-5-6', effort = 'medium', system }) {
-    this.client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 });
+  constructor({ apiKey, model = 'claude-opus-5-6', effort = 'medium', system, saved }) {
+    this.client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 0 }); // the runner retries, so the user can see it
     this.model = model; this.effort = effort; this.system = system; this.messages = [];
     // eager_input_streaming streams large tool inputs as they are written; inputs are validated before use.
     this.tools = AGENT_TOOLS.map(t => ({ name: t.name, description: t.description, input_schema: t.input_schema, eager_input_streaming: true }));
+    this.kind = 'claude'; restore(this, saved);
   }
+  save() { return { kind: this.kind, messages: this.messages }; }
   get label() { return CLAUDE_MODELS.find(m => m[0] === this.model)?.[1] || this.model; }
   async canSeeImages() { return true; }
   addUser(text, images = []) {
@@ -68,20 +78,22 @@ function friendlyClaudeError(e) {
   if (e instanceof Anthropic.AuthenticationError) return new Error('Your Claude API key was rejected. Check it in Settings → AI agent.');
   if (e instanceof Anthropic.PermissionDeniedError) return new Error('This API key cannot use that model. Pick another model in Settings.');
   if (e instanceof Anthropic.NotFoundError) return new Error('Model not found for this key. Pick another model in Settings.');
-  if (e instanceof Anthropic.RateLimitError) return new Error('Rate limited by the Claude API. Wait a moment and try again.');
+  if (e instanceof Anthropic.RateLimitError) return temporary('Rate limited by the Claude API.', { retryAfter: Number(e.headers?.get?.('retry-after')) || undefined });
   if (e instanceof Anthropic.BadRequestError) return new Error('Claude rejected the request: ' + e.message);
-  if (e instanceof Anthropic.APIConnectionError) return new Error('Could not reach the Claude API. Check your connection.');
-  if (e instanceof Anthropic.APIError) return new Error(`Claude API error ${e.status ?? ''}: ${e.message}`);
-  return e;
+  if (e instanceof Anthropic.APIConnectionError) return temporary('Could not reach the Claude API. Check your connection.');
+  if (e instanceof Anthropic.APIError) return Object.assign(new Error(`Claude API error ${e.status ?? ''}: ${e.message}`), { retryable: e.status == null || e.status >= 500 || e.status === 408 || e.status === 409 });
+  return dropped(e) ? temporary('The connection to the Claude API dropped.') : e;
 }
 
 // ---------------- Ollama (local models on your computer) ----------------
 export class OllamaProvider {
-  constructor({ url = 'http://localhost:11434', model = 'qwen3:8b', system }) {
+  constructor({ url = 'http://localhost:11434', model = 'qwen3:8b', system, saved }) {
     this.url = url.replace(/\/+$/, ''); this.model = model; this.system = system;
     this.messages = [{ role: 'system', content: system }];
     this.tools = AGENT_TOOLS.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }));
+    this.kind = 'ollama'; restore(this, saved);
   }
+  save() { return { kind: this.kind, messages: this.messages }; }
   get label() { return `Ollama · ${this.model}`; }
   async canSeeImages() {
     try { const r = await fetch(this.url + '/api/show', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: this.model }) }); return !!(await r.json()).capabilities?.includes('vision'); }
@@ -94,10 +106,10 @@ export class OllamaProvider {
     try { res = await fetch(this.url + '/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: this.model, messages: this.messages, tools: this.tools, stream: true }), signal }); }
     catch (e) { if (e.name === 'AbortError') throw Object.assign(new Error('Stopped.'), { aborted: true }); throw new Error(`Could not reach Ollama at ${this.url}. Is it running? Start it with OLLAMA_ORIGINS="chrome-extension://*" so the extension may connect.`); }
     if (res.status === 403) throw new Error('Ollama refused the extension. Restart Ollama with OLLAMA_ORIGINS="chrome-extension://*".');
-    if (!res.ok) throw new Error(`Ollama error ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    if (!res.ok) throw Object.assign(new Error(`Ollama error ${res.status}: ${(await res.text()).slice(0, 200)}`), { retryable: res.status >= 500, maxRetries: 2 });
     const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '', content = '', usage = null; const calls = [];
     for (;;) {
-      const { value, done } = await reader.read(); if (done) break;
+      const { value, done } = await reader.read().catch(e => { throw e.name === 'AbortError' ? Object.assign(new Error('Stopped.'), { aborted: true }) : temporary('The connection to Ollama dropped.', { maxRetries: 2 }); }); if (done) break;
       buf += dec.decode(value, { stream: true });
       let i; while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
@@ -108,7 +120,7 @@ export class OllamaProvider {
       }
     }
     this.messages.push({ role: 'assistant', content, tool_calls: calls.length ? calls : undefined });
-    const toolCalls = calls.map((c, n) => { const input = typeof c.function.arguments === 'string' ? safeJSON(c.function.arguments) : c.function.arguments; return { id: 'call_' + n, name: c.function.name, input, invalid: validateInput(c.function.name, input) }; });
+    const toolCalls = calls.map((c, n) => { const input = typeof c.function.arguments === 'string' ? safeJSON(c.function.arguments) : c.function.arguments; return { id: `call_${this.messages.length}_${n}`, name: c.function.name, input, invalid: validateInput(c.function.name, input) }; });
     return { stop: toolCalls.length ? 'tool_use' : 'end', toolCalls, usage };
   }
 }
@@ -119,8 +131,10 @@ const HELPER = 'com.toolnest.helper';
 let port = null, seq = 0; const pending = new Map(); // request number (rid) → { onMessage, reject }
 function helperError(why = '') {
   if (/not found|forbidden/i.test(why)) return new Error('The Toolnest helper is not set up for this copy of Toolnest. Run "python bridge/install.py" once in the session3 folder, then try again.');
-  return new Error(`The Toolnest helper stopped. Try again. If it keeps happening, run "python bridge/install.py" in the session3 folder.${why ? ` (${why})` : ''}`);
+  return temporary(`The Toolnest helper stopped. If it keeps happening, run "python bridge/install.py" in the session3 folder.${why ? ` (${why})` : ''}`, { maxRetries: 2 });
 }
+/** Close the helper once nothing needs it. */
+export function restHelper() { if (!pending.size) dropHelper(); }
 function dropHelper(error) {
   port?.disconnect(); port = null;
   for (const p of [...pending.values()]) p.reject(error);
@@ -134,7 +148,7 @@ function callHelper(request, { onEvent, signal } = {}) {
     const settle = fn => v => { pending.delete(rid); signal?.removeEventListener('abort', stop); fn(v); };
     const ok = settle(resolve), fail = settle(reject);
     pending.set(rid, { reject: fail, onMessage: m => {
-      if (m.type === 'error') return fail(new Error(m.message));
+      if (m.type === 'error') return fail(Object.assign(new Error(m.message), { retryable: !!m.retryable }));
       onEvent?.(m);
       if (m.type === 'done' || m.type === 'models') ok(m);
     } });
@@ -154,7 +168,8 @@ export function bridgeModels() {
   return callHelper({ type: 'models' });
 }
 export class BridgeProvider {
-  constructor({ model, label, system }) { this.model = model; this.label = label || model || 'Local helper'; this.system = system; this.messages = []; }
+  constructor({ model, label, system, saved }) { this.model = model; this.label = label || model || 'Local helper'; this.system = system; this.messages = []; this.kind = 'bridge'; restore(this, saved); }
+  save() { return { kind: this.kind, messages: this.messages }; }
   async canSeeImages() {
     const { models, default_model } = await callHelper({ type: 'models' });
     return models.find(m => m.id === (this.model || default_model))?.vision !== false;
@@ -184,7 +199,8 @@ export class BridgeProvider {
 // ---------------- Chrome built-in AI (Gemini Nano, on-device) ----------------
 // Uses the Prompt API with a JSON response constraint to pick one tool per step.
 export class ChromeAIProvider {
-  constructor({ system }) { this.system = system; this.session = null; this.pending = null; }
+  constructor({ system }) { this.kind = 'chrome'; this.continued = false; this.system = system; this.session = null; this.pending = null; }
+  save() { return { kind: this.kind }; } // its history lives in the session, so a restart retells the chat as text
   get label() { return 'Chrome built-in AI (on-device)'; }
   static async availability() {
     if (typeof LanguageModel === 'undefined') return 'unavailable';

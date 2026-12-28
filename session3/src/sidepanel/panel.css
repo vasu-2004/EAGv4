@@ -21,7 +21,7 @@ header .btn { padding: 4px 8px; font-size: 15px; }
 .step:has(+ .step)::after { content: ''; position: absolute; left: 6.5px; top: 18px; bottom: -14px; width: 1px; background: var(--line); }
 .step[data-state=done] { --c: var(--ok); }
 .step[data-state=failed] { --c: var(--err); }
-.step[data-state=waiting], .step[data-state=declined], .step[data-state=stopped] { --c: var(--warn); }
+.step[data-state=waiting], .step[data-state=declined], .step[data-state=stopped], .step[data-state=unknown] { --c: var(--warn); }
 .step[data-state=running] { --c: var(--accent); }
 .step[data-state=running]::before { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .25; } }

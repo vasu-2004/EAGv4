@@ -1,0 +1,278 @@
+// The agent loop, without any interface. Every step is saved before the next one starts, so a task can continue
+// after the panel closes, the worker restarts or Chrome crashes. Everything it needs comes in through `deps`.
+import { RunLog } from './log.js';
+
+export const MAX_STEPS = 25, MAX_RETRIES = 5, MAX_IMAGES = 8;
+const LONG = new Set(['run_file_tool', 'download_files', 'capture_page_images', 'save_to_downloads']);
+const UNKNOWN = 'Outcome unknown: the agent was interrupted while doing this, so it may or may not have happened. It was not repeated. Check first (for example with read_page, list_page_elements, screenshot_page or list_tabs), and only do it again if it clearly did not happen.';
+const size = n => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+const newChat = () => ({ v: 1, status: 'idle', reason: '', items: [], itemSeq: 0, files: [], fileSeq: 0, provider: null, inbox: null, pending: null, run: null, runs: [], step: 0, tab: null, cautious: false, restarts: 0, note: '', at: Date.now() });
+
+/** The chat so far as text, for a model that has no history of its own (a different provider, or built-in AI after a restart). */
+export function transcript(items, max = 60000) {
+  const t = items.map(i => i.type === 'user' ? `User: ${i.text}` : i.type === 'text' ? `You: ${i.text}` : i.type === 'step' ? `You called ${i.name}(${JSON.stringify(i.input ?? {}).slice(0, 1000)})${i.result == null ? '' : ` and got:\n${i.result.slice(0, 3000)}`}` : '').filter(Boolean).join('\n\n');
+  return t.length > max ? `[Earlier part left out]\n${t.slice(-max)}` : t;
+}
+export const retryDelay = (attempt, e = {}) => e.retryAfter ? Math.min(60000, e.retryAfter * 1000) : Math.min(30000, 2000 * 2 ** attempt) * (0.85 + Math.random() * 0.3);
+
+/**
+ * deps: { store: {loadChat, saveChat, clearAll, putFile}, makeProvider(saved) → provider, executeTool(name, input, ctx), autoApprove() → bool,
+ *   modelImage(file) → {media_type, data}, findTab(tab|null) → {id, url, title}|null, emit(event), version, toolNames, sleep?, limits? }
+ */
+export class Runner {
+  constructor(deps) { this.deps = deps; this.chat = newChat(); this.provider = null; this.abort = null; this.waiter = null; this.driving = null; }
+
+  // ---- Saved state ----
+  /** Load the saved chat. `sameSession`: only the worker restarted, so carry on; otherwise Chrome or the extension did, so ask the user. */
+  async boot(sameSession) {
+    let saved; try { saved = await this.deps.store.loadChat(); } catch { /* storage unavailable: start empty */ }
+    if (!saved || saved.v !== 1) return;
+    this.chat = saved; if (saved.run) saved.run = RunLog.from(saved.run);
+    if (!['running', 'waiting'].includes(saved.status)) return;
+    saved.items = saved.items.filter(i => !i.draft);
+    const lost = !sameSession || (saved.status === 'running' && ++saved.restarts > 3); // do not loop on a step that keeps killing the worker
+    if (lost) {
+      for (const c of saved.pending?.calls || []) if (!c.result) { // an old approval no longer counts: the page may be different now
+        const i = saved.items.find(i => i.id === c.item); if (c.phase === 'begun') i.state = 'unknown'; else { i.state = 'stopped'; c.phase = 'new'; i.ask = null; }
+      }
+      this.setStatus('interrupted', `This task was interrupted at step ${Math.max(1, saved.step)}.`);
+      await this.save();
+    } else if (saved.status === 'running') this.drive();
+  }
+  async save(chat = this.chat) {
+    if (chat !== this.chat) return;
+    if (this.provider) chat.provider = this.provider.save();
+    chat.at = Date.now();
+    try { await this.deps.store.saveChat(chat); }
+    catch (e) { if (!this.unsaved) { this.unsaved = true; this.add({ type: 'note', text: `This chat can’t be saved right now (${e?.message || e}), so it may be lost if Chrome closes.` }, chat); } }
+  }
+  view() {
+    const { status, reason, items, files } = this.chat;
+    return { status, reason, items, files };
+  }
+  emit(event, chat) { if (chat === this.chat) this.deps.emit(event); }
+  add(item, chat = this.chat) { item.id = ++chat.itemSeq; chat.items.push(item); this.emit({ type: 'item', item }, chat); return item; }
+  update(item, patch, chat = this.chat) { Object.assign(item, patch); this.emit({ type: 'item', item }, chat); }
+  remove(test, chat = this.chat) { for (const i of chat.items.filter(test)) this.emit({ type: 'remove', id: i.id }, chat); chat.items = chat.items.filter(i => !test(i)); }
+  setStatus(status, reason = '', chat = this.chat) { Object.assign(chat, { status, reason }); this.emit({ type: 'status', status, reason }, chat); }
+  get busy() { return ['running', 'waiting'].includes(this.chat.status); }
+
+  // ---- Commands ----
+  async send(text, uploads = []) {
+    text = String(text || '').trim(); if (!text || this.busy) return false;
+    const chat = this.chat; this.setStatus('running', '', chat);
+    if (chat.run) this.closeRun(chat, 'Discarded by the user');
+    const files = uploads.map(u => this.register(u, 'user', chat));
+    this.add({ type: 'user', text, files }, chat);
+    chat.run = new RunLog({ version: this.deps.version, model: '', request: text, sent: '', system: '', tools: this.deps.toolNames });
+    Object.assign(chat, { inbox: { text, files }, step: 0, cautious: false, restarts: 0, note: '', tab: await this.deps.findTab(null).catch(() => null) });
+    await this.save(chat); this.drive(); return true;
+  }
+  /** Approve or decline the action that is waiting. */
+  async answer(itemId, ok) {
+    const item = this.chat.items.find(i => i.id === itemId);
+    if (this.chat.status !== 'waiting' || !item?.ask || item.ask.answer != null) return;
+    item.ask.answer = !!ok; await this.save();
+    if (this.waiter) this.waiter(); else this.drive(); // no waiter: the worker slept while the question was open
+  }
+  async resume() {
+    const chat = this.chat; if (!['paused', 'interrupted'].includes(chat.status) || !chat.run) return;
+    const restarted = chat.status === 'interrupted';
+    this.setStatus('running', '', chat); this.remove(i => i.type === 'foot', chat);
+    chat.runs = chat.runs.filter(r => r.id !== chat.run.id);
+    chat.run.resumed(chat.at, restarted ? 'interrupted' : 'paused after an error'); chat.restarts = 0;
+    this.add({ type: 'note', text: 'Resumed.' }, chat);
+    if (restarted) {
+      const tab = chat.tab = await this.deps.findTab(chat.tab).catch(() => null);
+      chat.note = `[The task was interrupted and has now resumed. Chrome may have restarted, so old tab ids and element ids may be wrong: call list_tabs or list_page_elements again before using them. ${tab ? `This task’s tab is now tab_id ${tab.id}: "${tab.title}" — ${tab.url}` : 'No web page is open.'}]`;
+    }
+    await this.save(chat); this.drive();
+  }
+  async discard() {
+    if (!['paused', 'interrupted'].includes(this.chat.status)) return;
+    this.closeRun(this.chat, 'Discarded by the user'); this.setStatus('idle'); await this.save();
+  }
+  stop() {
+    if (!this.busy) return;
+    if (this.abort) { this.abort.abort(); this.waiter?.(); } else this.drive(true); // nothing is running after a worker restart
+  }
+  async clear() {
+    this.abort?.abort(); this.waiter?.();
+    this.provider = this.driving = this.abort = this.waiter = null; this.unsaved = false; this.chat = newChat(); this.deps.emit({ type: 'reset' });
+    await this.deps.store.clearAll().catch(() => {});
+  }
+  /** One request's log, as plain data. */
+  log(id) { return [...this.chat.runs, this.chat.run].find(r => r?.id === id) || null; }
+
+  // ---- The loop ----
+  drive(stopped = false) {
+    if (this.driving) return this.driving;
+    const chat = this.chat, abort = this.abort = new AbortController(); if (stopped) abort.abort();
+    const done = this.loop(chat, abort.signal).finally(() => { if (this.driving === done) { this.driving = null; this.abort = null; } });
+    return this.driving = done;
+  }
+  async loop(chat, signal) {
+    let outcome = '', failed = '';
+    if (chat.status !== 'running') this.setStatus('running', '', chat);
+    try {
+      const saved = chat.provider;
+      const p = this.provider || await this.deps.makeProvider(saved);
+      if (chat !== this.chat) return;
+      this.provider = p;
+      // A model that cannot continue the saved history gets the chat as text instead.
+      let retell = !p.continued && (saved || chat.items.filter(i => i.type === 'user').length > 1 || !chat.inbox);
+      p.continued = true;
+      Object.assign(chat.run, { model: p.label, system: p.system }); this.emit({ type: 'model', label: p.label }, chat);
+      if (chat.inbox) { await this.deliver(chat, p, retell); retell = false; }
+      for (;;) {
+        if (chat.pending) {
+          const results = await this.finishPending(chat, signal);
+          if (chat.note) { results.at(-1).text += `\n\n${chat.note}`; chat.note = ''; }
+          if (retell) p.addUser(this.retold(chat)); else p.addToolResults(results);
+          retell = false; chat.pending = null; await this.save(chat);
+        } else if (retell || chat.note) {
+          p.addUser([retell ? this.retold(chat) : '', chat.note].filter(Boolean).join('\n\n')); retell = false; chat.note = ''; await this.save(chat);
+        }
+        if (signal.aborted) throw Object.assign(new Error('Stopped.'), { aborted: true });
+        if (chat.step >= MAX_STEPS) { outcome = `Paused after ${MAX_STEPS} steps`; this.add({ type: 'note', text: `${outcome}. Say “continue” to keep going.` }, chat); break; }
+        const res = await this.ask(chat, p, signal);
+        chat.step++; chat.restarts = 0;
+        if (res.note) this.add({ type: 'note', text: res.note }, chat);
+        if (res.toolCalls.length) chat.pending = { calls: res.toolCalls.map(c => ({ ...c, phase: 'new', item: this.add({ type: 'step', name: c.name, input: c.input, state: 'queued' }, chat).id })) };
+        if (res.stop !== 'pause' && !res.toolCalls.length) break; // the last reply is saved together with the end of the task
+        await this.save(chat); // the reply and the calls it asks for are saved together
+      }
+    } catch (e) {
+      const text = e?.message || String(e);
+      if (e?.aborted) { outcome = 'Stopped by the user'; this.add({ type: 'note', text: 'Stopped.' }, chat); if (chat.inbox) this.forget(chat); }
+      else { failed = text; outcome = `Error: ${text}`; this.add({ type: 'error', text }, chat); }
+    }
+    this.finishRun(chat, outcome);
+    if (failed) this.setStatus('paused', 'The task is paused. Nothing is lost.', chat); else { chat.run = null; this.setStatus('idle', '', chat); }
+    await this.save(chat);
+  }
+  retold(chat) { return `[This chat continues from an earlier session. What happened so far:]\n\n${transcript(chat.items)}\n\n[Continue with the user’s last request.]`; }
+  /** Hand the user's message to the model, with what is open and attached. */
+  async deliver(chat, p, retell) {
+    const { text, files } = chat.inbox, recs = files.map(id => chat.files.find(f => f.id === id)), tab = chat.tab;
+    const pics = recs.filter(f => f.type.startsWith('image/')), images = []; let unseen = '';
+    if (pics.length && !await p.canSeeImages()) unseen = `${p.label} can’t see images. It can still convert, resize or edit them with tools.`;
+    else if (pics.length) {
+      const failed = pics.slice(MAX_IMAGES).map(f => f.name);
+      for (const f of pics.slice(0, MAX_IMAGES)) try { images.push({ ...await this.deps.modelImage(f), id: f.id }); } catch { failed.push(f.name); }
+      if (failed.length) unseen = `The agent can’t see ${failed.join(', ')}. ${pics.length > MAX_IMAGES ? `It can look at ${MAX_IMAGES} images per message. ` : ''}Tools can still use ${failed.length === 1 ? 'it' : 'them'}.`;
+    }
+    if (unseen) this.add({ type: 'note', text: unseen }, chat);
+    const sent = [tab ? `[Active tab: "${tab.title}" — ${tab.url} (tab_id ${tab.id})]` : '[No web page is open]',
+      recs.length ? `[Files attached: ${recs.map(f => `${f.id} ${f.name} (${f.type || 'unknown'}, ${size(f.size)})`).join('; ')}]` : '',
+      images.length ? `[Images shown to you, in order: ${images.map(i => i.id).join(', ')}]` : '', unseen ? `[${unseen}]` : ''].filter(Boolean).join('\n') + `\n\n${text}`;
+    const last = chat.items.findLastIndex(i => i.type === 'user'), before = retell ? transcript(chat.items.slice(0, last)) : '';
+    chat.run.sent = before ? `[Earlier in this chat:]\n\n${before}\n\n[The user’s new message:]\n${sent}` : sent;
+    p.addUser(chat.run.sent, images); chat.inbox = null; chat.note = ''; await this.save(chat);
+  }
+  /** One model call. Temporary failures are retried; a half-finished reply is thrown away first. */
+  async ask(chat, p, signal) {
+    for (let attempt = 0; ; attempt++) {
+      const call = chat.run.startCall(p.messages?.length), draft = {};
+      const show = (type, d) => { if (!draft[type]) draft[type] = this.add({ type, text: '', draft: true }, chat); this.update(draft[type], { text: draft[type].text + d }, chat); };
+      try {
+        const res = await p.step({ signal, onThinking: d => { call.thinking += d; show('thinking', d); }, onText: d => { call.text += d; show('text', d); } });
+        Object.assign(call, { ms: Date.now() - call.at, usage: res.usage, note: res.note });
+        this.remove(i => i.type === 'retry', chat);
+        if (draft.thinking) this.update(draft.thinking, { draft: false }, chat);
+        if (draft.text) this.update(draft.text, { draft: false, say: !!res.toolCalls.length }, chat); // text before a tool call is a progress note
+        return res;
+      } catch (e) {
+        call.ms = Date.now() - call.at;
+        const again = !e.aborted && !signal.aborted && e.retryable && attempt < (e.maxRetries ?? MAX_RETRIES);
+        this.remove(i => i.type === 'retry' || (again && i.draft), chat); for (const i of chat.items) delete i.draft;
+        if (!again) throw signal.aborted ? Object.assign(new Error('Stopped.'), { aborted: true }) : e;
+        const ms = retryDelay(attempt, e), of = e.maxRetries ?? MAX_RETRIES;
+        call.note = `Failed: ${e.message} Tried again.`; chat.run.retries++;
+        this.add({ type: 'retry', text: `${e.message} Trying again in ${Math.max(1, Math.round(ms / 1000))}s (${attempt + 1} of ${of}).` }, chat);
+        await this.pause(ms, signal);
+      }
+    }
+  }
+  pause(ms, signal) {
+    if (this.deps.sleep) return this.deps.sleep(ms);
+    return new Promise(r => { const t = setTimeout(r, ms); signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
+  }
+
+  // ---- Tool calls ----
+  async finishPending(chat, signal) {
+    for (const call of chat.pending.calls) {
+      if (call.result) continue;
+      const item = chat.items.find(i => i.id === call.item);
+      if (call.phase === 'begun') { chat.cautious = true; this.settle(chat, call, item, { text: UNKNOWN, isError: true }, 'unknown', 0); await this.save(chat); continue; }
+      if (signal.aborted) { this.settle(chat, call, item, { text: 'Not run: the user pressed Stop.', isError: true }, 'stopped', 0); continue; }
+      await this.runCall(chat, call, item, signal); await this.save(chat);
+    }
+    return chat.pending.calls.map(c => ({ id: c.id, name: c.name, ...c.result }));
+  }
+  async runCall(chat, call, item, signal) {
+    const at = Date.now(); let declined = false, over = false, timer, expire, out;
+    const limit = this.deps.limits?.[call.name] ?? (LONG.has(call.name) ? 300000 : 60000);
+    const late = new Promise((_, no) => { expire = () => { over = true; no(new Error(call.phase === 'begun' ? UNKNOWN.replace('the agent was interrupted while doing this', `this took longer than ${limit / 1000} seconds`) : `This took longer than ${limit / 1000} seconds, so it was given up. The page may be frozen or showing a dialog.`)); }; });
+    late.catch(() => {});
+    const clock = on => { clearTimeout(timer); if (on) timer = setTimeout(expire, limit); };
+    const current = () => { if (over || chat !== this.chat) throw new Error('This task has ended.'); };
+    const ctx = {
+      files: new Map(chat.files.map(f => [f.id, f])), tab: chat.tab,
+      autoApprove: await this.deps.autoApprove() && !chat.cautious, // after an unclear outcome, always ask
+      setTab: tab => { chat.tab = tab; },
+      addFile: async (blob, name, note, origin = 'tool') => { current(); return ctx.keepFile({ ...await this.deps.store.putFile(blob, name), note }, origin); },
+      keepFile: (stored, origin = 'tool') => { current(); const id = this.register(stored, origin, chat), f = chat.files.find(x => x.id === id); ctx.files.set(id, f); return f; },
+      confirm: async text => { clock(false); const ok = await this.approval(chat, item, text, signal); current(); declined = !ok; clock(true); return ok; },
+      begin: async () => { current(); call.phase = 'begun'; await this.save(chat); }, // from here on it must not be repeated by itself
+    };
+    call.phase = 'started'; this.update(item, { state: 'running' }, chat); await this.save(chat);
+    if (call.invalid) out = { text: call.invalid, isError: true };
+    else {
+      clock(true);
+      try { out = await Promise.race([this.deps.executeTool(call.name, call.input, ctx), late]); }
+      catch (e) { out = { text: `Error: ${e.message}`, isError: true }; }
+      over = true; clock(false);
+      if (out.isError && call.phase === 'begun' && /^Error: Outcome unknown/.test(out.text)) chat.cautious = true;
+    }
+    this.settle(chat, call, item, out, declined ? (signal.aborted ? 'stopped' : 'declined') : out.isError ? 'failed' : 'done', Date.now() - at);
+  }
+  settle(chat, call, item, out, state, ms) {
+    call.result = { text: out.text, isError: !!out.isError, images: out.images };
+    const files = (out.files || []).map(f => f.id);
+    this.update(item, { state, result: out.text, files, perm: !!out.isError && /needs permission/i.test(out.text) }, chat);
+    chat.run.calls.at(-1)?.tools.push({ name: call.name, input: call.input, result: out.text, state, approval: item.ask?.answer ? 'approved by the user' : '', ms, images: out.images?.length || 0, files: (out.files || []).map(f => `${f.name} (${size(f.size)})`) });
+  }
+  /** Ask the user. The question and the answer are saved, so either may outlive this worker. */
+  async approval(chat, item, text, signal) {
+    if (item.ask?.text !== text || item.ask.answer == null) {
+      this.update(item, { state: 'waiting', ask: { text, answer: null } }, chat); this.setStatus('waiting', '', chat); await this.save(chat);
+      while (item.ask.answer == null && !signal.aborted) await new Promise(r => { this.waiter = r; });
+      this.waiter = null;
+      if (item.ask.answer == null) item.ask.answer = false;
+      this.setStatus('running', '', chat);
+    }
+    this.update(item, { state: 'running' }, chat); return item.ask.answer && !signal.aborted;
+  }
+  register(stored, origin, chat) { const id = `f${++chat.fileSeq}`, f = { ...stored, id, origin }; chat.files.push(f); this.emit({ type: 'file', file: f }, chat); return id; }
+
+  // ---- Ending a request ----
+  finishRun(chat, outcome) {
+    const run = chat.run; if (!run) return;
+    run.files = chat.items.slice(chat.items.findLastIndex(i => i.type === 'user')).flatMap(i => i.type === 'step' ? i.files || [] : []).map(id => chat.files.find(f => f.id === id)?.name).filter(Boolean);
+    run.end(outcome || 'Finished');
+    this.remove(i => i.type === 'foot' && i.run === run.id, chat);
+    chat.runs = [...chat.runs.filter(r => r.id !== run.id), run].slice(-50);
+    this.add({ type: 'foot', run: run.id, text: run.summary }, chat);
+  }
+  /** Leave an unfinished request behind. The model hears about it as text next time. */
+  closeRun(chat, outcome) {
+    for (const i of chat.items) if (i.type === 'step' && i.result == null) {
+      const begun = chat.pending?.calls.find(c => c.item === i.id)?.phase === 'begun';
+      this.update(i, { state: begun ? 'unknown' : 'stopped', result: begun ? UNKNOWN : 'Not run: the user ended the task.' }, chat);
+    }
+    this.finishRun(chat, outcome); chat.run = null; chat.note = '';
+    if (chat.pending || chat.inbox) this.forget(chat);
+  }
+  forget(chat) { chat.pending = chat.inbox = chat.provider = null; if (chat === this.chat) this.provider = null; }
+}

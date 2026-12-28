@@ -13,7 +13,8 @@ const DIST = path.join(TMP, 'ext');
 await (await import('node:fs/promises')).cp(DIST0, DIST, { recursive: true });
 { const mf = JSON.parse(await (await import('node:fs/promises')).readFile(path.join(DIST, 'manifest.json'), 'utf8')); mf.host_permissions.push('<all_urls>'); await writeFile(path.join(DIST, 'manifest.json'), JSON.stringify(mf)); }
 const results = []; let failed = 0;
-const check = async (name, fn) => { try { await fn(); results.push(`✓ ${name}`); } catch (e) { failed++; results.push(`✗ ${name}\n    ${String(e.message).split('\n')[0]}`); } };
+const only = process.argv[2] && new RegExp(process.argv[2]); // node test/e2e.mjs "agent" runs only the checks whose name matches
+const check = async (name, fn) => { if (only && !only.test(name)) return; try { await fn(); results.push(`✓ ${name}`); } catch (e) { failed++; results.push(`✗ ${name}\n    ${String(e.message).split('\n')[0]}`); } };
 const errors = [];
 
 // --- fixtures ---
@@ -233,23 +234,26 @@ await check('agent: bad API key shows a clear error', async () => {
 });
 
 // The helper is replaced by a fake native-messaging port: each request gets the next scripted reply.
-const fakeHelper = (panel, replies) => panel.evaluate(replies => {
-  window.sent = [];
+// The agent calls it from the service worker, the settings dialog from the panel.
+const worker = () => ctx.serviceWorkers().find(w => w.url().includes(id));
+const fakeHelper = async (panel, replies) => { for (const t of [panel, worker()]) await t.evaluate(replies => {
+  globalThis.sent = []; globalThis.replies = replies;
   chrome.runtime.connectNative = () => {
     const onMessage = [], onDisconnect = [];
     return { onMessage: { addListener: f => onMessage.push(f) }, onDisconnect: { addListener: f => onDisconnect.push(f) }, disconnect() {},
-      postMessage: m => { window.sent.push(m); setTimeout(() => {
-        const events = m.type === 'models' ? [{ type: 'models', default_model: 'g1', models: [{ id: 'g0', label: 'Other' }, { id: 'g1', label: 'Test Gemini' }] }] : replies.shift();
+      postMessage: m => { globalThis.sent.push(m); setTimeout(() => {
+        const events = m.type === 'models' ? [{ type: 'models', default_model: 'g1', models: [{ id: 'g0', label: 'Other' }, { id: 'g1', label: 'Test Gemini' }] }] : globalThis.replies.shift();
         if (events === 'exit') onDisconnect.forEach(f => f()); else events.forEach(e => onMessage.forEach(f => f({ ...e, rid: m.rid })));
       }); } };
   };
-}, replies);
+}, replies); };
+const sentToModel = async () => (await worker().evaluate(() => globalThis.sent)).filter(m => m.type === 'chat');
 await check('agent: local helper (Gemini / Vertex) tool loop', async () => {
   const panel = ctx.pages().find(p => p.url().includes('sidepanel'));
   await fakeHelper(panel, [
     [{ type: 'tool_call', id: 'local_1', name: 'read_page', args: {}, signature: 'c2ln' }, { type: 'done', finish: 'stop' }],
     [{ type: 'text', text: 'Starter costs ' }, { type: 'text', text: '**$9**.' }, { type: 'done', finish: 'stop' }],
-    [{ type: 'error', message: 'Google sign-in has expired' }], 'exit', []]);
+    [{ type: 'error', message: 'Google sign-in has expired' }], 'exit', 'exit', 'exit', []]);
   await web.bringToFront();
   await panel.click('#new'); await panel.click('#gear');
   await panel.locator('#settings-body select').first().selectOption('bridge');
@@ -258,7 +262,7 @@ await check('agent: local helper (Gemini / Vertex) tool loop', async () => {
   await panel.waitForFunction(() => document.querySelector('#model').textContent === 'Test Gemini');
   await panel.fill('#input', 'What is the price?'); await panel.press('#input', 'Enter');
   await panel.waitForSelector('.msg.assistant:has-text("Starter costs $9")', { timeout: 20000 });
-  const [a, b] = (await panel.evaluate(() => window.sent)).filter(m => m.type === 'chat');
+  const [a, b] = await sentToModel();
   if (a.model !== 'g1' || a.tools.length < 15) throw new Error('bad first request');
   const [, call, result] = b.messages;
   if (call.tool_calls[0].signature !== 'c2ln') throw new Error('signature not returned');
@@ -282,8 +286,8 @@ await ctx.route(site + 'days', r => r.fulfill({ contentType: 'text/html', body: 
   <script>dl.onclick = async e => { e.preventDefault(); const b = await (await fetch('/files/day-1.pdf')).blob(), a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = 'day-1.pdf'; document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(u); }<\/script>` }));
 const callTool = (name, args) => [{ type: 'tool_call', id: 'x' + name + JSON.stringify(args).length, name, args }, { type: 'done', finish: 'stop' }];
 const say = text => [{ type: 'text', text }, { type: 'done', finish: 'stop' }];
-const panel2 = async replies => { const p = ctx.pages().find(p => p.url().includes('sidepanel')); await p.reload(); await fakeHelper(p, replies); return p; }; // a reload drops the old fake port
-const results2 = async p => (await p.evaluate(() => window.sent)).filter(m => m.type === 'chat').at(-1).messages.flatMap(m => m.results || []);
+const panel2 = async replies => { const p = ctx.pages().find(p => p.url().includes('sidepanel')); await p.click('#new'); await p.waitForSelector('#empty'); await fakeHelper(p, replies); return p; };
+const results2 = async () => (await sentToModel()).at(-1).messages.flatMap(m => m.results || []);
 await check('agent: catches a page download, fetches a series, merges and saves', async () => {
   await web.goto(site + 'days');
   const p = await panel2([callTool('page_links', {}), callTool('list_page_elements', {}), callTool('page_action', { action: 'click', element_id: 2, expect_download: true }),
@@ -321,7 +325,7 @@ await check('agent: attached and pasted images are shown and sent', async () => 
   await p.screenshot({ path: `${SHOTS}/12-agent-attach.png` });
   await p.fill('#input', 'What is this?'); await p.press('#input', 'Enter'); await p.waitForSelector('.msg.assistant:has-text("A gradient")', { timeout: 20000 });
   if (await p.locator('.att').count()) throw new Error('chips left after sending');
-  const m = (await p.evaluate(() => window.sent)).find(m => m.type === 'chat').messages[0];
+  const m = (await sentToModel())[0].messages[0];
   if (m.images.length !== 2 || !m.images.every(i => i.media_type === 'image/jpeg' && i.data.length > 100)) throw new Error('images not sent');
 });
 

@@ -1,4 +1,6 @@
-// Service worker: right-click menus, keyboard shortcuts and side panel wiring.
+// Service worker: the agent, right-click menus, keyboard shortcuts and side panel wiring.
+import './agent/host.js';
+
 const APP = path => chrome.runtime.getURL('app/app.html' + path);
 const TEXT_ACTIONS = [
   ['json-format', 'Format as JSON'], ['jwt-decode', 'Decode JWT'], ['base64-decode', 'Decode Base64'], ['word-count', 'Count words'],

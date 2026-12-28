@@ -54,16 +54,13 @@ export async function fetchFiles(urls, tab) {
 }
 
 export const isSafeFile = name => SAFE_FILE.test(name);
-/** Save a blob to the Downloads folder and wait until Chrome has written it. Returns the final file name. */
-export async function saveToDownloads(blob, name) {
-  const url = URL.createObjectURL(blob);
-  try {
-    const id = await chrome.downloads.download({ url, filename: safeName(name), conflictAction: 'uniquify' });
-    for (;;) { // may wait on the user if Chrome is set to ask where to save
-      const [item] = await chrome.downloads.search({ id });
-      if (!item || item.state === 'interrupted') throw new Error(item?.error === 'USER_CANCELED' ? 'The user cancelled the save.' : `Chrome could not save the file (${item?.error || 'unknown reason'}).`);
-      if (item.state === 'complete') return item.filename.split(/[\\/]/).pop();
-      await sleep(200);
-    }
-  } finally { URL.revokeObjectURL(url); }
+/** Save a blob: address to the Downloads folder and wait until Chrome has written it. Returns the final file name. */
+export async function saveToDownloads(url, name) {
+  const id = await chrome.downloads.download({ url, filename: safeName(name), conflictAction: 'uniquify' });
+  for (;;) { // may wait on the user if Chrome is set to ask where to save
+    const [item] = await chrome.downloads.search({ id });
+    if (!item || item.state === 'interrupted') throw new Error(item?.error === 'USER_CANCELED' ? 'The user cancelled the save.' : `Chrome could not save the file (${item?.error || 'unknown reason'}).`);
+    if (item.state === 'complete') return item.filename.split(/[\\/]/).pop();
+    await sleep(200);
+  }
 }

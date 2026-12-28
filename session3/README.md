@@ -2,7 +2,7 @@
 
 Toolnest is a Chrome extension (Manifest V3) with 76 everyday tools for images, PDFs, data, text and web pages. Every tool runs inside the extension, on your own computer, and nothing is uploaded. A built-in AI agent in the side panel can use those tools and your open tabs for you.
 
-**Contents:** [Set it up](#set-it-up) · [Where things are](#where-things-are) · [Tools](#tools) · [What the agent can do](#what-you-can-ask-the-agent-to-do) · [Examples](#examples-and-the-tools-the-agent-used) · [Logs and tokens](#save-a-log-of-any-request) · [The AI agent](#the-ai-agent) · [Privacy](#privacy) · [Development](#development)
+**Contents:** [Set it up](#set-it-up) · [Where things are](#where-things-are) · [Tools](#tools) · [What the agent can do](#what-you-can-ask-the-agent-to-do) · [Examples](#examples-and-the-tools-the-agent-used) · [Logs and tokens](#save-a-log-of-any-request) · [The AI agent](#the-ai-agent) · [Durability](#durability) · [Privacy](#privacy) · [Development](#development)
 
 ## Set it up
 
@@ -215,7 +215,7 @@ The agent has 21 tools of its own. Two of them, `run_text_tool` and `run_file_to
 | Save a page's images with their captions | `capture_page_images` (one ZIP named after the page, with `captions.csv`) |
 | Make and save files | `save_text_file`, `make_qr_code`, `list_files`, `save_to_downloads` |
 
-They are defined in [src/agent/tools.js](src/agent/tools.js). Each has a name, a description, an input schema and error messages that tell the model what to do next. The loop that calls the model again and again is `send()` in [src/sidepanel/panel.js](src/sidepanel/panel.js).
+They are defined in [src/agent/tools.js](src/agent/tools.js). Each has a name, a description, an input schema and error messages that tell the model what to do next. The loop that calls the model again and again is `loop()` in [src/agent/runner.js](src/agent/runner.js).
 
 More things to try:
 
@@ -264,7 +264,7 @@ Pick a model provider in the agent's settings (⚙):
 
 ### Use Gemini, Vertex AI or your own model
 
-A small helper in `bridge/` holds your API key or Google sign-in, so neither is stored in the browser. You set it up once. After that, Chrome starts it when the agent needs it and stops it when the agent closes. You need Python 3.11 or later.
+A small helper in `bridge/` holds your API key or Google sign-in, so neither is stored in the browser. You set it up once. After that, Chrome starts it when the agent needs it and stops it after a few minutes without use. You need Python 3.11 or later.
 
 1. Choose how to connect:
    - **Gemini API key (no Google Cloud needed):** copy `bridge/.env.example` to `bridge/.env` and set `GEMINI_API_KEY`. Get a key from [Google AI Studio](https://aistudio.google.com/apikey).
@@ -273,7 +273,7 @@ A small helper in `bridge/` holds your API key or Google sign-in, so neither is 
 2. Run the setup once from `session3`: `python bridge/install.py` (`python3` on macOS and Linux). Run it again only if you move the folder.
 3. In the agent, open ⚙, choose **Gemini / Vertex AI / your own model**, pick a model and click **Save**.
 
-To use other models, create `bridge/models.local.json` (start from `bridge/models.example.json`). It replaces the built-in list in `bridge/models.json`. `model` is the provider's exact model id, and you can also set `temperature`, `max_output_tokens`, `thinking_budget` (Gemini), `vision` (set it to `false` if the model can't see images) and `request_options`. If your server rejects `stream_options`, set it to `null` inside `request_options`; the log then won't show tokens. After changing the list or `.env`, close and reopen the agent.
+To use other models, create `bridge/models.local.json` (start from `bridge/models.example.json`). It replaces the built-in list in `bridge/models.json`. `model` is the provider's exact model id, and you can also set `temperature`, `max_output_tokens`, `thinking_budget` (Gemini), `vision` (set it to `false` if the model can't see images) and `request_options`. If your server rejects `stream_options`, set it to `null` inside `request_options`; the log then won't show tokens. After changing the list or `.env`, open ⚙ in the agent and click **Save**.
 
 The setup registers the helper with Google Chrome for your user account only, and only Toolnest can start it. To undo it, run `python bridge/install.py --remove`. `.env` and `models.local.json` are ignored by Git.
 
@@ -287,9 +287,32 @@ Safety:
 - The agent is told never to enter passwords or payment details, and not to submit, buy or post anything unless you asked for that exact action.
 - At first the agent can read only the tab you opened Toolnest on. To let it read other tabs, choose **Allow on all sites** in Settings, or in the agent when it asks.
 
+## Durability
+
+The agent runs in the extension's background worker, not in the side panel, and saves every step before it starts the next one.
+
+| If this happens | The agent |
+|---|---|
+| You close the side panel | Keeps working. A notification tells you when it needs your approval (with **Approve** and **Decline** buttons) or has finished. Open the panel again to see the whole chat. |
+| The network drops, or the model is overloaded or rate limited | Tries again up to 5 times with growing waits (2 times for Ollama or a stopped helper), then pauses with a **Resume** button |
+| Your sign-in expires or your key is rejected | Pauses at once and says why. Fix it, then click **Resume**. |
+| Chrome crashes or restarts, or you reload the extension | Shows where it was interrupted, with **Resume** and **Discard**. It uses no tokens until you choose. |
+| Chrome stops the background worker | Carries on by itself from the last saved step |
+
+![The agent after a crash, offering Resume and Discard](artifacts/screenshots/15-agent-interrupted.png)
+
+An action that was cut off halfway, such as a click, is never repeated by itself, because it may already have happened. The step is marked **Unclear**, the model is told to check the page first, and doing it again needs your approval even if you turned approvals off.
+
+Things to know:
+- Nothing runs while Chrome is closed.
+- Each task works on the tab it started on, so you can use other tabs meanwhile. Keep the task's tab open.
+- All Chrome windows share one chat, and one task runs at a time.
+- A task pauses after 25 steps. Say "continue" to go on.
+
 ## Privacy
 
 - Tools run locally and work offline.
+- The current chat is stored on your computer, in this browser profile, so that it survives a restart. It includes the page text the agent read, your attachments and the files it made. **New chat** (＋) deletes all of it. API keys are not part of it.
 - The agent sends data only when you send it a message.
   - With Claude, your messages, images you attach, the page text the agent reads and any screenshots it takes go to Anthropic's API with your key.
   - With the local helper, the same data goes to the model you set up there, such as Gemini or Vertex AI.
@@ -303,6 +326,9 @@ Permissions:
 | `activeTab`, `scripting` | Read the tab you open Toolnest on, only when you use a page tool or the agent |
 | `tabs` | Show the agent the titles and URLs of your tabs |
 | `storage` | Keep settings, favorites and your API key |
+| `offscreen` | Run the PDF, image and text tools for the agent while the panel is closed |
+| `alarms` | Continue a running task if Chrome stops the background worker |
+| `notifications` | Tell you when the agent needs approval or has finished while the panel is closed |
 | `contextMenus`, `sidePanel` | Right-click actions and the agent panel |
 | `downloads` | Save the agent's files to your Downloads folder, and notice files a page downloads when the agent clicks |
 | `nativeMessaging` | Let Chrome start the optional local helper |
@@ -315,10 +341,11 @@ npm run build     # bundle src/ → dist/ with esbuild
 npm test          # unit tests (node --test)
 python -m unittest discover -s test -p "*_test.py"   # helper tests; needs bridge/requirements.txt
 npm run e2e       # build, then load dist/ in Chromium with Playwright and drive every page
+node test/durable.mjs   # crash, reload and closed-panel tests in Chromium (after a build)
 ```
 
-The browser test needs Playwright. It runs the agent against a mocked Claude API, so it needs no API key. It writes screenshots to `artifacts/screenshots/`.
+The browser tests need Playwright. They run the agent against mocked models, so they need no API key. They write screenshots to `artifacts/screenshots/`.
 
-Layout: `src/core` holds the image and PDF engines, `src/tools` holds tool definitions and the registry, `src/agent` holds the agent's tools, model providers and settings, and `src/app`, `src/popup` and `src/sidepanel` hold the three pages. `src/background.js` is the service worker. `bridge` holds the optional local helper. To add a tool, add an object to the list in `src/tools/text.js` or `src/tools/files.js`. It then appears in search, its category and the agent's `find_tools` automatically.
+Layout: `src/core` holds the image and PDF engines, `src/tools` holds tool definitions and the registry, `src/agent` holds the agent's loop, tools, model providers and saved state, `src/offscreen` is the hidden page that runs tools for it, and `src/app`, `src/popup` and `src/sidepanel` hold the three pages. `src/background.js` is the service worker. `bridge` holds the optional local helper. To add a tool, add an object to the list in `src/tools/text.js` or `src/tools/files.js`. It then appears in search, its category and the agent's `find_tools` automatically.
 
 Libraries used: pdf-lib, pdf.js, jsQR, qrcode, js-yaml, marked, heic2any and @anthropic-ai/sdk.

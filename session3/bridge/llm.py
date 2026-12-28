@@ -31,6 +31,13 @@ class ConfigurationError(ValueError):
     pass
 
 
+class TemporaryError(RuntimeError):
+    """Trying again in a moment may work."""
+
+
+RETRY = {408, 429, 500, 502, 503, 504, 529}
+
+
 # ---------------- Configuration ----------------
 class Model(BaseModel):
     model_config = ConfigDict(extra='forbid')
@@ -219,6 +226,8 @@ def google_stream(model, system, messages, tools):
                 if candidate.finish_reason:
                     reason = candidate.finish_reason.name
                     finish = {'STOP': 'stop', 'MAX_TOKENS': 'length'}.get(reason, reason.lower())
+    except google.auth.exceptions.TransportError:  # offline, not signed out
+        raise TemporaryError('Could not reach Google to sign in. Check your connection.') from None
     except google.auth.exceptions.GoogleAuthError:
         google_client.cache_clear()  # so the next message picks up a new sign-in
         raise ConfigurationError(SIGN_IN) from None
@@ -268,7 +277,8 @@ def openai_stream(model, system, messages, tools):
         with client.stream('POST', model.base_url.rstrip('/') + '/chat/completions', json=body, headers=headers) as response:
             if response.is_error:
                 response.read()
-                raise RuntimeError(f'HTTP {response.status_code}: {response.text[:300]}')
+                error = TemporaryError if response.status_code in RETRY else RuntimeError
+                raise error(f'HTTP {response.status_code}: {response.text[:300]}')
             for line in response.iter_lines():
                 if not line.startswith('data:'):
                     continue
@@ -304,7 +314,7 @@ def openai_stream(model, system, messages, tools):
 
 
 def chat(model, system, messages, tools):
-    """Stream events, turning any failure into one readable error event."""
+    """Stream events, turning any failure into one readable error event. `retryable` says whether trying again may help."""
     adapter = openai_stream if model.provider == 'openai_compatible' else google_stream
     try:
         yield from adapter(model, system, messages, tools)
@@ -312,7 +322,8 @@ def chat(model, system, messages, tools):
         yield {'type': 'error', 'message': str(exc)}
     except errors.APIError as exc:
         hint = {401: ' Check your key or Google sign-in.', 403: ' Your account or project may not have access to this model.',
-                404: ' Check the model id and location.', 429: ' Rate limit or quota reached. Wait a moment and try again.'}.get(exc.code, '')
-        yield {'type': 'error', 'message': f'{model.label} error {exc.code}: {str(exc.message)[:300]}{hint}'}
+                404: ' Check the model id and location.', 429: ' Rate limit or quota reached. Wait a moment.'}.get(exc.code, '')
+        yield {'type': 'error', 'message': f'{model.label} error {exc.code}: {str(exc.message)[:300]}{hint}', 'retryable': exc.code in RETRY}
     except Exception as exc:
-        yield {'type': 'error', 'message': f'{model.label} request failed: {str(exc)[:300] or type(exc).__name__}'}
+        yield {'type': 'error', 'message': f'{model.label} request failed: {str(exc)[:300] or type(exc).__name__}',
+               'retryable': isinstance(exc, (TemporaryError, httpx.TransportError))}

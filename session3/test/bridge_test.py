@@ -81,6 +81,21 @@ class Gemini(unittest.TestCase):
              mock.patch.object(llm.google.auth, 'default', side_effect=google.auth.exceptions.RefreshError('x')):
             reply, = native_host.handle(CHAT)
         self.assertIn('gcloud auth application-default login', reply['message'])
+        self.assertFalse(reply.get('retryable'))
+
+    def test_which_errors_are_worth_retrying(self):
+        def error(exc):
+            fake = mock.Mock()
+            fake.models.generate_content_stream.side_effect = exc
+            with mock.patch.object(llm, 'google_client', return_value=fake):
+                reply, = native_host.handle(CHAT)
+            return reply
+        for code, again in ((429, True), (503, True), (400, False), (403, False)):
+            reply = error(llm.errors.APIError(code, {'error': {'message': 'x', 'status': 's'}}))
+            self.assertEqual((reply['type'], bool(reply.get('retryable'))), ('error', again), code)
+        reply = error(google.auth.exceptions.TransportError('offline'))
+        self.assertTrue(reply['retryable'])
+        self.assertNotIn('gcloud auth', reply['message'])
 
 
 class OpenAICompatible(unittest.TestCase):
