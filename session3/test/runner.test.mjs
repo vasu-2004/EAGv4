@@ -142,7 +142,7 @@ test('runner: New chat while a tool runs leaves nothing behind', async () => {
 test('transcript keeps the newest part', () => { assert.match(transcript([{ type: 'user', text: 'a'.repeat(100) }, { type: 'text', text: 'end' }], 20), /^\[Earlier part left out\][\s\S]*end$/); });
 
 test('runner: no step limit, and a cut-off reply carries on by itself', async () => {
-  const w = world([...Array.from({ length: 60 }, () => ({ calls: [call('read')] })), { text: 'Part 1', stop: 'length' }, { text: 'Part 2' }]), r = w.runner();
+  const w = world([...Array.from({ length: 60 }, (_, n) => ({ calls: [{ ...call('read', n), input: { n } }] })), { text: 'Part 1', stop: 'length' }, { text: 'Part 2' }]), r = w.runner();
   await r.send('go'); await settled(r);
   assert.equal(w.reads, 60); assert.equal(w.asked.length, 62); assert.equal(r.chat.status, 'idle');
   assert.deepEqual(r.chat.items.filter(i => i.type === 'text').map(i => i.text), ['Part 1', 'Part 2']); assert.ok(!r.chat.items.some(i => i.type === 'note'));

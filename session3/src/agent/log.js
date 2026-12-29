@@ -52,18 +52,21 @@ export class RunLog {
         `| Model calls | ${t.calls} |`, `| Tool calls | ${t.tools} |`, `| Tools used | ${Object.entries(used).map(([k, c]) => `\`${k}\`${c > 1 ? ` ×${c}` : ''}`).join(', ') || 'none'} |`,
         ...(this.retries ? [`| Retries | ${plural(this.retries, 'model call')} repeated after a temporary error |`] : []),
         ...(this.breaks.length ? [`| Resumed | ${this.breaks.map(b => `after model call ${b.call} (${b.why} for ${secs(b.to - b.from)})`).join(', ')} |`] : []),
+        ...(this.tasks?.length ? [`| Task list | ${['done', 'skipped', 'doing', 'todo'].map(s => [s, this.tasks.filter(x => x.status === s).length]).filter(x => x[1]).map(([s, c]) => `${c} ${{ doing: 'in progress', todo: 'to do' }[s] || s}`).join(', ')} |`] : []),
+        ...(this.check ? [`| Final check | ${cell(this.check)} |`] : []),
         ...(this.compressions?.length ? [`| Context compressed | ${this.compressions.map(c => `before model call ${c.call + 1} (about ${n(c.before)}${c.after ? ` → ${n(c.after)}` : ''} tokens)`).join(', ')} |`] : []),
         `| Tokens | ${t.reported ? `**${n(t.input + t.output)}** (${n(t.input)} input, ${n(t.output)} output)` : 'Not reported by this model'} |`,
         ...(this.files.length ? [`| Files made | ${this.files.map(f => cell(f)).join(', ')} |`] : []), `| Toolnest | v${this.version} |`].join('\n'));
-    out.push('## Token use per model call', 'Every call sends the whole conversation so far (requests, replies, tool calls and tool results), so the input grows with each step. A long conversation is compressed first: old results are shortened and, if needed, summarized by an extra model call. This log always shows the full results. Cached tokens are part of the input, and thinking tokens are part of the output.',
+    out.push('## Token use per model call', 'Every call sends the whole conversation so far (requests, replies, tool calls and tool results), so the input grows with each step. A long conversation is compressed first: old results are shortened and, if needed, summarized by an extra model call. This log shows the results as the agent first got them (each one cut at 30,000 characters). Cached tokens are part of the input, and thinking tokens are part of the output.',
       ['| Call | Messages sent | Input | of which cached | Output | of which thinking | Time |', '|---:|---:|---:|---:|---:|---:|---:|',
         ...this.calls.map((c, i) => `| ${i + 1} | ${c.messages ?? '–'} | ${c.usage ? `${n(c.usage.input)} | ${n(c.usage.cached)} | ${n(c.usage.output)} | ${n(c.usage.thinking)}` : '– | – | – | –'} | ${secs(c.ms)} |`),
         ...(t.reported ? [`| **Total** | | **${n(t.input)}** | ${n(t.cached)} | **${n(t.output)}** | ${n(t.thinking)} | |`] : [])].join('\n'));
     out.push('## What the agent was given', '**Message sent to the model:**', block(this.sent),
       `<details><summary>System prompt and the ${this.tools.length} tools offered</summary>\n\n${block(this.system)}\n\nTools: ${this.tools.map(x => `\`${x}\``).join(', ')}\n\n</details>`);
+    if (this.tasks?.length) out.push('## Task list at the end', this.tasks.map(x => `- [${x.status === 'done' ? 'x' : ' '}] ${cell(x.text)}${x.status === 'done' ? '' : ` (${{ doing: 'in progress', todo: 'to do' }[x.status] || x.status}${x.note ? `: ${cell(x.note)}` : ''})`}`).join('\n'));
     out.push('## Step by step');
     this.calls.forEach((c, i) => {
-      out.push(`### Model call ${i + 1}${c.kind === 'summary' ? ': notes that replace the earlier conversation' : ''}`);
+      out.push(`### Model call ${i + 1}${{ summary: ': notes that replace the earlier conversation', check: ': check before finishing' }[c.kind] || ''}`);
       if (c.thinking) out.push('**Reasoning summary:**', quoteLines(c.thinking));
       if (c.text.trim()) out.push(c.kind === 'summary' ? '**Notes:**' : c.tools.length ? '**Agent says:**' : '**Answer:**', quoteLines(c.text));
       if (c.note) out.push(`*${c.note}*`);

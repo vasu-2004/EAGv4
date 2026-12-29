@@ -107,7 +107,15 @@ const VIEWS = {
   thinking: () => { const body = el('div', {}), node = el('details', { class: 'step thinking' }, el('summary', {}, 'Reasoning'), body); return { node, update: i => { body.textContent = i.text; } }; },
   foot: i => ({ node: el('div', { class: 'run-foot' }, el('span', {}, i.text), // what the request cost, and its full log
     el('button', { class: 'btn small', title: 'Save every step of this request: inputs, results and tokens', onclick: () => post({ cmd: 'log', id: i.run }) }, 'Save log')) }),
-  step: stepView,
+  step: i => i.name === 'update_tasks' ? null : stepView(i), // the checklist shows it
+  tasks: () => {
+    const head = el('summary', {}), list = el('ol', {}), node = el('details', { class: 'tasks', open: true }, head, list);
+    return { node, update({ tasks }) {
+      const over = tasks.filter(t => t.status === 'done' || t.status === 'skipped').length;
+      head.textContent = `Tasks: ${over} of ${tasks.length} finished`;
+      list.replaceChildren(...tasks.map(t => el('li', { 'data-state': t.status }, el('span', { class: 'mark', 'aria-hidden': 'true' }, { done: '✓', skipped: '–', doing: '●', todo: '○' }[t.status]), el('span', {}, el('span', { class: 'what' }, t.text), el('small', { class: 'muted' }, { doing: ' in progress', skipped: ` skipped: ${t.note}`, done: '', todo: '' }[t.status])))));
+    } };
+  },
 };
 function stepView(first) {
   const title = titleOf(first), badge = el('span', { class: 'badge', hidden: true }), count = el('span', { class: 'count' });

@@ -2,7 +2,7 @@
 
 Toolnest is a Chrome extension (Manifest V3) with 76 everyday tools for images, PDFs, data, text and web pages. Every tool runs inside the extension, on your own computer, and nothing is uploaded. A built-in AI agent in the side panel can use those tools and your open tabs for you.
 
-**Contents:** [Set it up](#set-it-up) · [Where things are](#where-things-are) · [Tools](#tools) · [What the agent can do](#what-you-can-ask-the-agent-to-do) · [Examples](#examples-and-the-tools-the-agent-used) · [Logs and tokens](#save-a-log-of-any-request) · [The AI agent](#the-ai-agent) · [Durability](#durability) · [Context compression](#long-chats-context-compression) · [Privacy](#privacy) · [Development](#development)
+**Contents:** [Set it up](#set-it-up) · [Where things are](#where-things-are) · [Tools](#tools) · [What the agent can do](#what-you-can-ask-the-agent-to-do) · [Examples](#examples-and-the-tools-the-agent-used) · [Logs and tokens](#save-a-log-of-any-request) · [The AI agent](#the-ai-agent) · [Durability](#durability) · [Long tasks](#long-tasks) · [Context compression](#long-chats-context-compression) · [Privacy](#privacy) · [Development](#development)
 
 ## Set it up
 
@@ -204,10 +204,11 @@ Compress PDF works by turning pages into images, so its text can no longer be se
 
 ## What you can ask the agent to do
 
-The agent has 22 tools of its own. Two of them, `run_text_tool` and `run_file_tool`, let it run the everyday tools above.
+The agent has 23 tools of its own. Two of them, `run_text_tool` and `run_file_tool`, let it run the everyday tools above.
 
 | You want to | Agent tools |
 |---|---|
+| Keep a task list for a bigger request | `update_tasks` |
 | Look at an earlier result again in a long chat | `read_earlier_result` |
 | Find and run an everyday tool | `find_tools`, `run_text_tool`, `run_file_tool` |
 | Read a page or compare tabs | `read_page`, `find_in_page`, `page_links`, `page_metadata`, `screenshot_page`, `list_tabs`, `switch_tab`, `open_tab` |
@@ -229,7 +230,7 @@ More things to try:
 
 ## Examples and the tools the agent used
 
-These are real runs with Gemini 3.5 Flash. Each log is what the **Save log** button produced, with every tool input, result and token count.
+These are real runs with Gemini 3.5 Flash. Each log is what the **Save log** button produced, with every tool input, result (each cut at 30,000 characters) and token count.
 
 | # | Request | Agent tools used, in order | Tokens | Log |
 |---|---|---|---:|---|
@@ -249,7 +250,8 @@ When a request finishes, the agent shows the number of model calls, tool calls a
 
 - your request, the exact message sent to the model and the system prompt
 - every model call, with what the agent said and its input, cached, output and thinking tokens
-- every tool call, with its full input, result, status and whether you approved it
+- every tool call, with its input, result, status and whether you approved it. Inputs and results over 30,000 characters are cut, and the log says how much was left out; the saved chat keeps them whole
+- for bigger requests, the task list at the end and the result of the final check
 - the final answer and the files it made
 
 Requests that fail or that you stop have a log too. Logs never contain API keys, but they do contain the page text the agent read and the titles of tabs it listed, so check a log before you share it. Chrome built-in AI doesn't report tokens.
@@ -308,7 +310,19 @@ Things to know:
 - Nothing runs while Chrome is closed.
 - Each task works on the tab it started on, so you can use other tabs meanwhile. Keep the task's tab open.
 - All Chrome windows share one chat, and one task runs at a time.
-- There is no limit on the number of steps. A task runs until it is done or you press **Stop**, so keep an eye on token use for big tasks.
+- There is no limit on the number of steps. A task runs until it is done or you press **Stop**, or until one of the safety stops in [Long tasks](#long-tasks) pauses it.
+
+## Long tasks
+
+Three things keep the agent on track when a request is big. Small requests don't notice them.
+
+- **Task list.** For a request with several parts, the agent writes a short list first and ticks it off as it works. You see it as a live checklist that stays in view. The list is saved with the chat, and code adds it again after a restart or a summary, so the agent can't forget a part.
+- **Check before finishing.** If there was a task list, or at least 5 tool calls, the agent compares its work with your request once more before it stops. If a part is missing, it does it. This costs one extra model call. The same model does the check, so it finds forgotten parts better than wrong facts.
+- **Safety stops.** If 6 steps in a row repeat earlier ones and bring nothing new, the agent is told to try another way. After 12, the task pauses. It also pauses when one request has used 1 million tokens. **Resume** carries on, with the same number of tokens again. You can change or turn off the token budget in the agent's settings (⚙).
+
+![The agent working through a task list](artifacts/screenshots/16-agent-tasks.png)
+
+Chrome built-in AI skips the final check, and the token budget doesn't work with it because it doesn't report tokens.
 
 ## Long chats: context compression
 
@@ -318,7 +332,7 @@ The model gets the whole conversation again on every step, so long tasks would g
 2. **Summarizes, if that is not enough.** The same model writes notes about the older part, and the newest part stays word for word. Your own requests, the file list and the task's tab are added by code, so the notes cannot lose them.
 3. **Tells the agent.** It gets a message saying what was compressed and that nothing was undone. The timeline shows a line with the tokens before and after.
 
-Only what is sent to the model gets smaller. The chat on your disk, the timeline and **Save log** keep every result in full. When the agent needs an exact earlier result, it calls `read_earlier_result`, which reads it from that saved chat without opening the page again. The exception is screenshots the agent took: once an old one is dropped, it has to take a new one.
+Only what is sent to the model gets smaller. The chat on your disk keeps every result in full. (**Save log** cuts each result at 30,000 characters.) When the agent needs an exact earlier result, it calls `read_earlier_result`, which reads it from that saved chat without opening the page again. The exception is screenshots the agent took: once an old one is dropped, it has to take a new one.
 
 Token counts are estimates, corrected with what the model reports. For Ollama, the limit is the context size it loaded the model with; if that is small (4,096 is common), raise it with `OLLAMA_CONTEXT_LENGTH`, because the agent's instructions and tools alone need a few thousand tokens. Chrome built-in AI has little room, so it starts again from a short retelling of the chat.
 

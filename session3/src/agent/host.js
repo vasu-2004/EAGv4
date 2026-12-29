@@ -33,6 +33,7 @@ async function findTab(old) {
 const runner = new Runner({
   store, makeProvider, executeTool, findTab, version: chrome.runtime.getManifest().version, toolNames: AGENT_TOOLS.map(t => t.name),
   autoApprove: async () => !!(await getSettings()).ai.autoApproveActions,
+  tokenBudget: async () => (await getSettings()).ai.tokenBudget,
   modelImage: f => offscreen('image', { key: f.key }),
   emit(event) {
     if (event.type === 'model') model = event.label;
@@ -64,7 +65,7 @@ function notify() {
   told = ask ? id : '';
   const last = items.findLast(i => ['text', 'error', 'note'].includes(i.type))?.text || '', short = t => t.replace(/[*#`>|]/g, '').replace(/\s+/g, ' ').trim().slice(0, 180);
   const [title, message, extra] = ask ? ['The agent needs your approval', ask.ask.text, { requireInteraction: true, buttons: [{ title: 'Approve' }, { title: 'Decline' }] }]
-    : status === 'paused' ? ['The agent needs attention', short(items.findLast(i => i.type === 'error')?.text || reason)] : ['The agent has finished', short(last) || 'Open the agent to see the result.'];
+    : status === 'paused' ? ['The agent needs attention', short(runner.chat.pausedFor ? reason : items.findLast(i => i.type === 'error')?.text || reason)] : ['The agent has finished', short(last) || 'Open the agent to see the result.'];
   chrome.notifications.create(id, { type: 'basic', iconUrl: chrome.runtime.getURL('icons/icon-128.png'), title, message, ...extra });
 }
 async function openAgent() {

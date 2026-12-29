@@ -2,6 +2,7 @@
 // after the panel closes, the worker restarts or Chrome crashes. Everything it needs comes in through `deps`.
 import { RunLog } from './log.js';
 import { LIMIT, estimate, shapeOf, shorten, cutResults, cutPoint, readable, summaryPrompt, opening, notice, rebuild } from './compress.js';
+import { TASKS, PAUSE_AT, CHECK_START, nudges, repeats, worthChecking, finalCheck, saysChecked, taskText } from './progress.js';
 
 export const MAX_RETRIES = 5, MAX_IMAGES = 8;
 const MAX_PARTS = 10; // parts of one reply; stops a model that repeats itself without end
@@ -20,7 +21,7 @@ export const retryDelay = (attempt, e = {}) => e.retryAfter ? Math.min(60000, e.
 
 /**
  * deps: { store: {loadChat, saveChat, clearAll, putFile}, makeProvider(saved) → provider, executeTool(name, input, ctx), autoApprove() → bool,
- *   modelImage(file) → {media_type, data}, findTab(tab|null) → {id, url, title}|null, emit(event), version, toolNames, sleep?, limits?, compressAt? }
+ *   modelImage(file) → {media_type, data}, findTab(tab|null) → {id, url, title}|null, emit(event), version, toolNames, sleep?, limits?, compressAt?, tokenBudget?() → tokens per request or 0 }
  */
 export class Runner {
   constructor(deps) { this.deps = deps; this.chat = newChat(); this.provider = null; this.abort = null; this.waiter = null; this.driving = null; }
@@ -68,7 +69,7 @@ export class Runner {
     const files = uploads.map(u => this.register(u, 'user', chat));
     this.add({ type: 'user', text, files }, chat);
     chat.run = new RunLog({ version: this.deps.version, model: '', request: text, sent: '', system: '', tools: this.deps.toolNames });
-    Object.assign(chat, { inbox: { text, files }, step: 0, summaryAfter: 0, cautious: false, restarts: 0, note: '', tab: await this.deps.findTab(null).catch(() => null) });
+    Object.assign(chat, { inbox: { text, files }, step: 0, summaryAfter: 0, cautious: false, restarts: 0, note: '', tasks: null, taskItem: 0, check: null, pausedFor: '', budgetFrom: 0, loopFrom: 0, loopTold: false, reminded: 0, tab: await this.deps.findTab(null).catch(() => null) });
     await this.save(chat); this.drive(); return true;
   }
   /** Approve or decline the action that is waiting. */
@@ -83,11 +84,14 @@ export class Runner {
     const restarted = chat.status === 'interrupted';
     this.setStatus('running', '', chat); this.remove(i => i.type === 'foot', chat);
     chat.runs = chat.runs.filter(r => r.id !== chat.run.id);
-    chat.run.resumed(chat.at, restarted ? 'interrupted' : 'paused after an error'); chat.restarts = 0;
+    chat.run.resumed(chat.at, restarted ? 'interrupted' : { budget: 'paused at the token budget', loop: 'paused for repeating steps' }[chat.pausedFor] || 'paused after an error'); chat.restarts = 0;
     this.add({ type: 'note', text: 'Resumed.' }, chat);
+    if (chat.pausedFor === 'budget') chat.budgetFrom = this.spent(chat);
+    if (chat.pausedFor === 'loop') { chat.loopFrom = chat.itemSeq; chat.loopTold = false; chat.note = '[You were paused because your steps kept repeating without anything new. The user wants you to go on: use a different way this time, or say what blocks you.]'; }
+    chat.pausedFor = '';
     if (restarted) {
       const tab = chat.tab = await this.deps.findTab(chat.tab).catch(() => null);
-      chat.note = `[The task was interrupted and has now resumed. Chrome may have restarted, so old tab ids and element ids may be wrong: call list_tabs or list_page_elements again before using them. ${tab ? `This task’s tab is now tab_id ${tab.id}: "${tab.title}" — ${tab.url}` : 'No web page is open.'}]`;
+      chat.note = `[The task was interrupted and has now resumed. Chrome may have restarted, so old tab ids and element ids may be wrong: call list_tabs or list_page_elements again before using them. ${tab ? `This task’s tab is now tab_id ${tab.id}: "${tab.title}" — ${tab.url}` : 'No web page is open.'}${chat.tasks ? `\nYour task list:\n${taskText(chat.tasks)}` : ''}]`;
     }
     await this.save(chat); this.drive();
   }
@@ -130,40 +134,64 @@ export class Runner {
       for (;;) {
         if (chat.pending) {
           const results = await this.finishPending(chat, signal);
-          if (chat.note) { results.at(-1).text += `\n\n${chat.note}`; chat.note = ''; }
+          const extra = [chat.note, nudges(chat)].filter(Boolean).join('\n\n'); chat.note = '';
+          if (extra) results.at(-1).text += `\n\n${extra}`;
           if (retell) p.addUser(this.retold(chat)); else p.addToolResults(results);
           retell = false; chat.pending = null; await this.save(chat);
         } else if (retell || chat.note) {
           p.addUser([retell ? this.retold(chat) : '', chat.note].filter(Boolean).join('\n\n')); retell = false; chat.note = ''; await this.save(chat);
         }
         if (signal.aborted) throw Object.assign(new Error('Stopped.'), { aborted: true });
+        const checking = !!chat.check?.answer;
+        if (checking && (repeats(chat.items, chat.loopFrom) >= PAUSE_AT || await this.overBudget(chat))) { this.dropCheck(chat, 'Ended early'); break; } // the answer is there already
+        if (repeats(chat.items, chat.loopFrom) >= PAUSE_AT) throw Object.assign(new Error(`The last ${PAUSE_AT} steps repeated earlier ones and brought nothing new, so the task is paused.`), { pause: 'loop' });
+        if (await this.overBudget(chat)) {
+          throw Object.assign(new Error(`This request has used ${this.spent(chat).toLocaleString('en-US')} tokens, so the task is paused. Resume allows the same amount again. You can change the budget in settings (⚙).`), { pause: 'budget' });
+        }
         await this.compress(chat, p, signal); if (chat !== this.chat) return;
         let res;
-        try { res = await this.ask(chat, p, signal); squeezed = false; }
+        try { res = await this.ask(chat, p, signal, !!chat.check); squeezed = false; }
         catch (e) {
           if (!e?.overflow) throw e;
           if (!squeezed && await this.compress(chat, p, signal, true)) { squeezed = true; continue; }
           throw new Error(`This chat is too long for the model, even after compressing it. Start a new chat, or pick a model with a larger context in settings (⚙). (${e.message})`);
         }
         chat.step++; chat.restarts = 0;
-        if (res.note) this.add({ type: 'note', text: res.note }, chat);
+        if (checking && res.stop !== 'pause' && !(res.toolCalls.length && res.toolCalls.every(c => c.name === TASKS))) { // only ticking off tasks is still part of the check
+          chat.check = 'done'; chat.run.check = res.checked ? 'Everything was done' : res.toolCalls.length ? 'Something was missing, so the agent went on' : 'The agent corrected its answer';
+        }
+        if (res.note && !res.checked) this.add({ type: 'note', text: res.note }, chat);
         if (res.toolCalls.length) chat.pending = { calls: res.toolCalls.map(c => ({ ...c, phase: 'new', item: this.add({ type: 'step', call: c.id, name: c.name, input: c.input, state: 'queued' }, chat).id })) };
         parts = res.stop === 'length' ? parts + 1 : 0;
         if (parts >= MAX_PARTS) { this.add({ type: 'note', text: 'This reply is extremely long, so it was ended here.' }, chat); break; }
         if (parts) p.addUser(CUT_OFF);
-        else if (res.stop !== 'pause' && !res.toolCalls.length) break; // the last reply is saved together with the end of the task
+        else if (res.stop !== 'pause' && !res.toolCalls.length) {
+          if (chat.check || !res.said || res.note || !shapeOf(p.kind) || !worthChecking(chat) || await this.overBudget(chat)) break; // the last reply is saved together with the end of the task
+          chat.check = { answer: res.said }; p.addUser(finalCheck(chat.tasks));
+        }
         await this.save(chat); // the reply and the calls it asks for are saved together
       }
     } catch (e) {
       const text = e?.message || String(e);
-      if (e?.aborted) { outcome = 'Stopped by the user'; this.add({ type: 'note', text: 'Stopped.' }, chat); if (chat.inbox) this.forget(chat); }
+      if (chat.check?.answer && !e?.pause) { // only the check was cut off: the answer stands
+        this.dropCheck(chat, e?.aborted ? 'Stopped by the user' : `Could not be done: ${text}`);
+        this.add({ type: 'note', text: e?.aborted ? 'Stopped the final check. The answer above stands.' : `The final check could not be done (${text}). The answer above stands.` }, chat);
+      } else if (e?.pause) { chat.pausedFor = e.pause; failed = text; outcome = text; }
+      else       if (e?.aborted) { outcome = 'Stopped by the user'; this.add({ type: 'note', text: 'Stopped.' }, chat); if (chat.inbox) this.forget(chat); }
       else { failed = text; outcome = `Error: ${text}`; this.add({ type: 'error', text }, chat); }
     }
     this.finishRun(chat, outcome);
-    if (failed) this.setStatus('paused', 'The task is paused. Nothing is lost.', chat); else { chat.run = null; this.setStatus('idle', '', chat); }
+    if (failed) this.setStatus('paused', chat.pausedFor ? failed : 'The task is paused. Nothing is lost.', chat); else { chat.run = null; this.setStatus('idle', '', chat); }
     await this.save(chat);
   }
-  retold(chat) { return `[This chat continues from an earlier session. What happened so far:]\n\n${transcript(chat.items)}\n\n[Continue with the user’s last request.]`; }
+  /** End the check without its answer, and take the question back out of the model's history. */
+  dropCheck(chat, why) {
+    const p = this.provider, last = p?.messages?.at(-1); chat.check = 'done'; chat.run.check = why;
+    if (last?.role === 'user' && shapeOf(p.kind)?.said(last).text.startsWith(CHECK_START)) p.messages.pop();
+  }
+  spent(chat) { const t = chat.run.totals; return t.input + t.output; }
+  async overBudget(chat) { const limit = await this.deps.tokenBudget?.() || 0; return limit > 0 && this.spent(chat) - (chat.budgetFrom || 0) >= limit; }
+  retold(chat) { return `[This chat continues from an earlier session. What happened so far:]\n\n${transcript(chat.items)}${chat.tasks ? `\n\nYour task list:\n${taskText(chat.tasks)}` : ''}\n\n[Continue with the user’s last request.]`; }
   /** Hand the user's message to the model, with what is open and attached. */
   async deliver(chat, p, retell) {
     const { text, files } = chat.inbox, recs = files.map(id => chat.files.find(f => f.id === id)), tab = chat.tab;
@@ -182,12 +210,18 @@ export class Runner {
     chat.run.sent = before ? `[Earlier in this chat:]\n\n${before}\n\n[The user’s new message:]\n${sent}` : sent;
     p.addUser(chat.run.sent, images); chat.inbox = null; chat.note = ''; await this.save(chat);
   }
-  /** One model call. */
-  ask(chat, p, signal) {
+  /** One model call. `checking`: this is the final check, so a reply that only says all is well is not shown. */
+  ask(chat, p, signal, checking = false) {
     return this.retrying(chat, p.messages?.length, signal, async call => {
       const draft = {}, size = p.messages ? this.rawSize(p) : 0;
       const show = (type, d) => { if (!draft[type]) draft[type] = this.add({ type, text: '', draft: true }, chat); this.update(draft[type], { text: draft[type].text + d }, chat); };
-      const res = await p.step({ signal, onThinking: d => { call.thinking += d; show('thinking', d); }, onText: d => { call.text += d; show('text', d); } });
+      let held = checking; if (checking) call.kind = 'check';
+      const res = await p.step({ signal, onThinking: d => { call.thinking += d; show('thinking', d); }, onText: d => {
+        call.text += d; if (!held) return show('text', d);
+        if (saysChecked(call.text) === 'no') { held = false; show('text', call.text); }
+      } });
+      if (held) res.checked = !res.toolCalls.length;
+      res.said = draft.text?.id;
       Object.assign(call, { ms: Date.now() - call.at, usage: res.usage, note: res.note });
       if (size && res.usage?.input) chat.ratio = Math.min(3, Math.max(0.7, res.usage.input / size)); // how far off the estimate was
       if (draft.thinking) this.update(draft.thinking, { draft: false }, chat);
@@ -240,7 +274,7 @@ export class Runner {
         if (chat !== this.chat) return false;
         if (summary) {
           const shape = shapeOf(p.kind); summarized = Math.max(0, ...part.flatMap(m => shape.results(m)).map(r => find(r.id)?.step || 0), chat.summarized || 0);
-          messages = rebuild(p.kind, messages, at, opening({ requests: chat.items.filter(i => i.type === 'user').map(i => i.text), files: chat.files, tab: chat.tab, summary }));
+          messages = rebuild(p.kind, messages, at, opening({ requests: chat.items.filter(i => i.type === 'user').map(i => i.text), files: chat.files, tab: chat.tab, tasks: chat.tasks, summary }));
           shortened = shortened.filter(n => n > summarized);
         }
       }
@@ -298,6 +332,10 @@ ${transcript(chat.items, Math.max(1500, Math.round(room.window * 0.6)))}
       files: new Map(chat.files.map(f => [f.id, f])), tab: chat.tab,
       autoApprove: await this.deps.autoApprove() && !chat.cautious, // after an unclear outcome, always ask
       setTab: tab => { chat.tab = tab; },
+      setTasks: tasks => {
+        current(); chat.tasks = tasks; const shown = chat.items.find(i => i.id === chat.taskItem);
+        if (shown) this.update(shown, { tasks }, chat); else chat.taskItem = this.add({ type: 'tasks', tasks }, chat).id;
+      },
       earlier: n => { const s = chat.items.filter(i => i.type === 'step')[n - 1]; return s?.result == null ? null : { name: s.name, result: s.result }; },
       addFile: async (blob, name, note, origin = 'tool') => { current(); return ctx.keepFile({ ...await this.deps.store.putFile(blob, name), note }, origin); },
       keepFile: (stored, origin = 'tool') => { current(); const id = this.register(stored, origin, chat), f = chat.files.find(x => x.id === id); ctx.files.set(id, f); return f; },
@@ -338,7 +376,7 @@ ${transcript(chat.items, Math.max(1500, Math.round(room.window * 0.6)))}
   finishRun(chat, outcome) {
     const run = chat.run; if (!run) return;
     run.files = chat.items.slice(chat.items.findLastIndex(i => i.type === 'user')).flatMap(i => i.type === 'step' ? i.files || [] : []).map(id => chat.files.find(f => f.id === id)?.name).filter(Boolean);
-    run.end(outcome || 'Finished');
+    run.tasks = chat.tasks; run.end(outcome || 'Finished');
     this.remove(i => i.type === 'foot' && i.run === run.id, chat);
     chat.runs = [...chat.runs.filter(r => r.id !== run.id), run].slice(-50);
     this.add({ type: 'foot', run: run.id, text: run.summary }, chat);

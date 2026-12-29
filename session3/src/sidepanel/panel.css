@@ -85,3 +85,11 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 .dlg-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .small { font-size: 12px; }
+/* The agent's task list. It stays in view while the agent works. */
+.tasks { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 8px 12px; flex: none; }
+#log:has(#working) .tasks:not(:has(~ .msg.user)) { position: sticky; top: 0; z-index: 2; max-height: 40vh; overflow-y: auto; }
+.tasks summary { cursor: pointer; font-weight: 600; }
+.tasks ol { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.tasks li { display: flex; gap: 8px; overflow-wrap: anywhere; } .tasks .mark { flex: none; width: 12px; text-align: center; color: var(--muted); }
+.tasks li[data-state=done] .mark { color: var(--ok); } .tasks li[data-state=doing] .mark { color: var(--accent); }
+.tasks li[data-state=doing] .what { font-weight: 600; } .tasks li[data-state=skipped] .what { text-decoration: line-through; }

@@ -29,7 +29,7 @@ async function lab(script) {
     if (!s) { r.statusCode = 500; return r.end('script ran out'); }
     if (s.status) { r.statusCode = s.status; return r.end('fake error'); }
     if (s.cut) { r.write(JSON.stringify({ message: { content: s.cut } }) + '\n'); return setTimeout(() => r.destroy(), 300); }
-    r.end(JSON.stringify({ message: { role: 'assistant', content: s.text || '', tool_calls: s.name ? [{ function: { name: s.name, arguments: s.args } }] : undefined }, done: true, eval_count: 1, prompt_eval_count: 1 }) + '\n');
+    r.end(JSON.stringify({ message: { role: 'assistant', content: s.text || '', tool_calls: s.name ? [{ function: { name: s.name, arguments: s.args } }] : undefined }, done: true, eval_count: 1, prompt_eval_count: s.tokens || 1 }) + '\n');
   });
   await new Promise(r => t.server.listen(0, '127.0.0.1', r)); t.site = `http://127.0.0.1:${t.server.address().port}`;
   const dir = await mkdtemp(path.join(TMP, 'p-'));
@@ -137,16 +137,35 @@ const CHECKS = {
   async 'a long chat is compressed, survives a stopped worker, and stays whole on disk'() {
     const g = gate(), size = m => JSON.stringify(m).length, isSummary = m => /will be replaced by your summary/.test(m.at(-1).content);
     // Answers by what it is asked, because the number of summaries is up to the agent.
-    let reads = 0; const next = async m => { if (isSummary(m)) return say('Goal: read. Facts: /shop is long.'); if (reads === 6 && !g.used) { g.used = true; await g.then('x')(); return say('lost'); } return ++reads <= 8 ? tool('read_page') : reads === 9 ? tool('read_earlier_result', { step: 1 }) : say('All read'); };
+    let reads = 0; const next = async m => { if (/^\[Check before finishing/.test(m.at(-1).content)) return say('CHECKED'); if (isSummary(m)) return say('Goal: read. Facts: /shop is long.'); if (reads === 6 && !g.used) { g.used = true; await g.then('x')(); return say('lost'); } return ++reads <= 8 ? tool('read_page') : reads === 9 ? tool('read_earlier_result', { step: 1 }) : say('All read'); };
     const t = await lab([]); t.script = { shift: () => next }; t.window = 24000; t.long = true;
     try {
       await t.web.reload(); await t.ask('Read it eight times'); await until(() => g.used, 'seventh call'); await t.kill(); g.open(); await t.said('All read');
-      const chats = t.requests.filter(m => !isSummary(m)), all = 8 * 17000;
-      ok(t.requests.some(isSummary), 'no summary'); ok(Math.max(...chats.map(size)) < all * 0.7, 'requests kept growing'); ok(chats.some(m => /Context compressed/.test(m.at(-1).content)), 'agent not told');
+      const chats = t.requests.filter(m => !isSummary(m) && !/^\[Check before/.test(m.at(-1).content)), all = 8 * 17000;
+      ok(t.requests.some(isSummary), 'no summary'); ok(Math.max(...chats.map(size)) < all * 0.7, 'requests kept growing'); ok(!await t.panel.locator('.msg:has-text("CHECKED")').count(), 'the check is visible'); ok(chats.some(m => /Context compressed/.test(m.at(-1).content)), 'agent not told');
       ok(/characters 0–17\d\d\d of 17\d\d\d/.test(chats.at(-1).at(-1).content), 'full result not returned: ' + chats.at(-1).at(-1).content.slice(0, 200));
       ok(await t.panel.locator('.msg.note:has-text("Compressed the earlier conversation")').count() > 0, 'not shown');
       const saved = await t.panel.evaluate(() => new Promise(r => { const q = indexedDB.open('toolnest-agent'); q.onsuccess = () => { const a = q.result.transaction('chat').objectStore('chat').get('current'); a.onsuccess = () => { q.result.close(); r(a.result.items.filter(i => i.name === 'read_page').map(i => i.result.length)); }; }; }));
       ok(saved.length === 8 && saved.every(n => n > 17000), 'shortened on disk: ' + saved);
+    } finally { await t.end(); }
+  },
+  async 'task list: live, and whole after the panel reopens'() {
+    const list = (...s) => tool('update_tasks', { tasks: s.map((status, i) => ({ text: `Part ${i + 1}`, status, ...(status === 'skipped' ? { note: 'no page' } : {}) })) });
+    const g = gate(), t = await lab([list('doing', 'todo', 'todo'), g.then(tool('read_page')), list('done', 'done', 'skipped'), say('All parts'), say('CHECKED')]);
+    const marks = () => t.panel.locator('.tasks li').evaluateAll(e => e.map(x => x.dataset.state).join());
+    try {
+      await t.ask('Three parts'); await until(async () => await marks() === 'doing,todo,todo', 'first list');
+      await t.panel.close(); g.open(); await until(() => t.requests.length === 5, 'final check'); await t.open(); await t.said('All parts'); await t.panel.waitForSelector('.run-foot');
+      ok(await marks() === 'done,done,skipped', await marks()); ok(await t.panel.locator('.tasks').count() === 1, 'one list'); ok(/3 of 3 finished/.test(await t.panel.locator('.tasks summary').innerText()), 'count');
+      ok(await t.steps() === 'read_page:done', await t.steps()); ok(!await t.panel.locator('.msg:has-text("CHECKED")').count(), 'the check is visible'); ok(/Part 3 \(no page\)/.test(t.requests[4].at(-1).content), 'list not checked');
+    } finally { await t.end(); }
+  },
+  async 'token budget: pauses with a reason, and Resume goes on'() {
+    const t = await lab([tool('read_page'), { ...tool('list_tabs'), tokens: 600000 }, say('Under the new budget')]);
+    try {
+      await t.sw(async () => { const { ai } = await chrome.storage.local.get('ai'); await chrome.storage.local.set({ ai: { ...ai, tokenBudget: 500000 } }); });
+      await t.ask('Work'); await t.panel.waitForSelector('.resume-card:has-text("600,0")'); ok(t.requests.length === 2, 'went on'); ok(!await t.panel.locator('.msg.error').count(), 'shown as an error');
+      await t.panel.click('.resume-card button:has-text("Resume")'); await t.said('Under the new budget');
     } finally { await t.end(); }
   },
   async 'the task stays on its own tab'() {

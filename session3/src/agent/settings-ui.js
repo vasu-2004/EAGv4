@@ -22,6 +22,7 @@ export async function renderAiSettings(root, onSaved) {
     } catch (e) { bstate.textContent = e.message; }
   };
   const auto = el('input', { type: 'checkbox', checked: !!ai.autoApproveActions });
+  const budget = select([['500000', '500,000 tokens'], ['1000000', '1 million tokens'], ['3000000', '3 million tokens'], ['0', 'No limit']], String(ai.tokenBudget));
   const nanoState = el('span', { class: 'muted' }, 'Checking…');
   ChromeAIProvider.availability().then(a => { nanoState.textContent = { available: '✓ Ready on this device', downloadable: 'Available — the model downloads on first use (~2 GB)', downloading: 'Downloading the model…', unavailable: 'Not available in this Chrome. Needs Chrome 138+ on a supported desktop.' }[a] || a; });
   const show = () => panes.replaceChildren(provider.value === 'claude'
@@ -38,9 +39,10 @@ export async function renderAiSettings(root, onSaved) {
   provider.addEventListener('change', refresh); refresh();
   const save = el('button', { class: 'btn primary', onclick: async () => {
     if (keyIn.value.trim()) await setApiKey(keyIn.value.trim());
-    const next = { ...ai, provider: provider.value, claudeModel: model.value, effort: effort.value, ollamaUrl: ourl.value.trim(), ollamaModel: omodel.value.trim(), bridgeModel: bmodel.value, bridgeLabel: bmodel.value ? bmodel.selectedOptions[0].textContent : '', autoApproveActions: auto.checked };
+    const next = { ...ai, provider: provider.value, claudeModel: model.value, effort: effort.value, ollamaUrl: ourl.value.trim(), ollamaModel: omodel.value.trim(), bridgeModel: bmodel.value, bridgeLabel: bmodel.value ? bmodel.selectedOptions[0].textContent : '', autoApproveActions: auto.checked, tokenBudget: +budget.value };
     await setSettings({ ai: next }); keyIn.value = ''; toast('AI settings saved'); onSaved?.(next);
   } }, 'Save');
   root.append(el('div', { class: 'stack' }, field('Model provider', provider), panes,
+    field('Pause a request after', budget, 'A safety stop for very long tasks. You can resume it. Most requests use under 100,000 tokens.'),
     el('label', { class: 'field check' }, auto, el('span', {}, 'Let the agent click, type, open tabs and download files without asking each time')), el('div', { class: 'row' }, save)));
 }
