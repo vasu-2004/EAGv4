@@ -50,7 +50,7 @@ test('check: small requests are not checked, and 5 tool calls are', async () => 
 test('check: a missing part is done, and the list may be ticked off first', async () => {
   const w = world([...reads(5), { text: 'Half' }, { calls: [['read', { n: 9 }]] }, { text: 'Now whole' }]), r = await go(w);
   assert.deepEqual(said(r), ['Half', 'Now whole']); assert.match(r.chat.runs[0].check, /missing/); assert.equal(w.sent.length, 8); // checked once only
-  const w2 = world([{ calls: [list('doing')] }, { text: 'Fine' }, { calls: [list('done')] }, { text: 'CHECKED' }]), r2 = await go(w2);
+  const w2 = world([{ calls: [list('doing', 'done')] }, { text: 'Fine' }, { calls: [list('done', 'done')] }, { text: 'CHECKED' }]), r2 = await go(w2);
   assert.deepEqual(said(r2), ['Fine']); assert.equal(r2.chat.runs[0].check, 'Everything was done'); assert.equal(r2.chat.tasks[0].status, 'done');
   const w3 = world([...reads(5), { text: 'Wrong' }, { text: 'Corrected answer' }]); assert.deepEqual(said(await go(w3)), ['Wrong', 'Corrected answer']);
 });

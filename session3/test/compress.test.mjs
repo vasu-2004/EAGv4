@@ -29,7 +29,7 @@ function world(kind, pages, extra = {}) {
   const w = { disk: null, saves: 0, dieAt: 0, sent: [], prompts: [], slept: 0, ...extra };
   const store = { loadChat: async () => w.disk && structuredClone(w.disk), clearAll: async () => { w.disk = null; }, putFile: async (b, name) => ({ key: name, name, type: 'text/plain', size: 1 }),
     saveChat: async c => { if (w.dead) return new Promise(() => {}); w.disk = structuredClone(c); if (++w.saves === w.dieAt) { w.dead = true; w.crashed(); return new Promise(() => {}); } } };
-  w.runner = () => { w.dead = false; return new Runner({ store, compressAt: w.limit ?? 12000, version: '0', toolNames: [], emit() {}, autoApprove: async () => true, sleep: async () => { w.slept++; }, findTab: async t => t || { id: 1, url: 'http://a/', title: 'A' }, modelImage: async () => ({ media_type: 'image/png', data: 'AAAA' }),
+  w.runner = () => { w.dead = false; return new Runner({ store, compressAt: w.limit ?? 12000, fadeAfter: 0, version: '0', toolNames: [], emit() {}, autoApprove: async () => true, sleep: async () => { w.slept++; }, findTab: async t => t || { id: 1, url: 'http://a/', title: 'A' }, modelImage: async () => ({ media_type: 'image/png', data: 'AAAA' }),
     makeProvider: async saved => {
       const p = MAKE[kind](saved); p.canSeeImages = async () => true; p.window = async () => w.window ?? null;
       p.complete = async prompt => { w.prompts.push(prompt); if (w.badSummary) throw Object.assign(new Error('down'), { retryable: w.badSummary === 'retry' }); return { text: 'SUMMARY of facts', usage: { input: 50, output: 5 } }; };
@@ -69,7 +69,7 @@ for (const kind of Object.keys(MAKE)) {
   });
   test(`compress ${kind}: old results are shortened without a model call when that is enough`, async () => {
     const w = world(kind, 9, { limit: 30000 }), r = w.start(); await r.send('go'); await settled(r); const m = JSON.stringify(w.sent.at(-1));
-    assert.equal(w.prompts.length, 0); assert.match(m, /Step 1, read: [\d,]+ characters/); assert.match(m, /end-9/); assert.doesNotMatch(m, /end-1[^\d]/);
+    assert.equal(w.prompts.length, 0); assert.match(m, /truncated: [\d,]+ characters\. For the full, exact text call read_earlier_result with step 1, part /); assert.match(m, /end-9/); assert.doesNotMatch(m, /end-1[^\d]/);
     const kept = w.sent.at(-1).filter(x => x.role === 'assistant'); assert.equal(kept.length, 9); if (kind !== 'ollama') assert.ok(kept.every(x => /sig/.test(JSON.stringify(x)))); // signatures untouched
   });
   test(`compress ${kind}: dies after any save, then finishes`, async () => {
@@ -84,7 +84,7 @@ for (const kind of Object.keys(MAKE)) {
 
 test('compress: below the limit nothing changes', async () => {
   const w = world('bridge', 5, { limit: 50000 }), r = w.start(); await r.send('go'); await settled(r);
-  assert.ok(!r.chat.items.some(i => i.type === 'compress')); assert.equal(w.sent.at(-1).filter(m => m.role === 'tool').length, 5); assert.doesNotMatch(JSON.stringify(w.sent.at(-1)), /Shortened|Context compressed/);
+  assert.ok(!r.chat.items.some(i => i.type === 'compress')); assert.equal(w.sent.at(-1).filter(m => m.role === 'tool').length, 5); assert.doesNotMatch(JSON.stringify(w.sent.at(-1)), /truncated|Context compressed/);
 });
 test('compress: a small model compresses earlier, and one huge result is cut to fit', async () => {
   const w = world('ollama', 1, { limit: 50000, window: 3000 }), r = w.start(); await r.send('go'); await settled(r); const m = JSON.stringify(w.sent.at(-1));

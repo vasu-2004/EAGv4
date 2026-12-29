@@ -6,7 +6,7 @@ const day = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 const time = d => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 const plural = (c, w) => `${n(c)} ${w}${c === 1 ? '' : 's'}`;
 const MAX_RESULT = 30000;
-const STATE = { done: 'Done', failed: 'Failed', declined: 'Declined by the user', stopped: 'Stopped', unknown: 'Interrupted, outcome unknown' };
+const STATE = { done: 'Done', failed: 'Failed', declined: 'Declined by the user', stopped: 'Stopped', unknown: 'Interrupted, outcome unknown', 'waiting for list': 'Held back until there was a task list' };
 
 /** A code block whose fence is longer than any run of backticks inside it. */
 function block(text, lang = '') {
@@ -55,9 +55,10 @@ export class RunLog {
         ...(this.tasks?.length ? [`| Task list | ${['done', 'skipped', 'doing', 'todo'].map(s => [s, this.tasks.filter(x => x.status === s).length]).filter(x => x[1]).map(([s, c]) => `${c} ${{ doing: 'in progress', todo: 'to do' }[s] || s}`).join(', ')} |`] : []),
         ...(this.check ? [`| Final check | ${cell(this.check)} |`] : []),
         ...(this.compressions?.length ? [`| Context compressed | ${this.compressions.map(c => `before model call ${c.call + 1} (about ${n(c.before)}${c.after ? ` → ${n(c.after)}` : ''} tokens)`).join(', ')} |`] : []),
+        ...(this.shortened?.length ? [`| Long texts truncated | ${this.shortened.map(c => `${c.count} before model call ${c.call + 1} (${n(c.saved)} characters)`).join(', ')} |`] : []),
         `| Tokens | ${t.reported ? `**${n(t.input + t.output)}** (${n(t.input)} input, ${n(t.output)} output)` : 'Not reported by this model'} |`,
         ...(this.files.length ? [`| Files made | ${this.files.map(f => cell(f)).join(', ')} |`] : []), `| Toolnest | v${this.version} |`].join('\n'));
-    out.push('## Token use per model call', 'Every call sends the whole conversation so far (requests, replies, tool calls and tool results), so the input grows with each step. A long conversation is compressed first: old results are shortened and, if needed, summarized by an extra model call. This log shows the results as the agent first got them (each one cut at 30,000 characters). Cached tokens are part of the input, and thinking tokens are part of the output.',
+    out.push('## Token use per model call', 'Every call sends the whole conversation so far (requests, replies, tool calls and tool results), so the input grows with each step. Texts of more than 2,000 characters are truncated to their first words a few calls after they were used. A conversation that is still long is compressed: old results are shortened and, if needed, summarized by an extra model call. This log shows the results as the agent first got them (each one cut at 30,000 characters). Cached tokens are part of the input, and thinking tokens are part of the output.',
       ['| Call | Messages sent | Input | of which cached | Output | of which thinking | Time |', '|---:|---:|---:|---:|---:|---:|---:|',
         ...this.calls.map((c, i) => `| ${i + 1} | ${c.messages ?? '–'} | ${c.usage ? `${n(c.usage.input)} | ${n(c.usage.cached)} | ${n(c.usage.output)} | ${n(c.usage.thinking)}` : '– | – | – | –'} | ${secs(c.ms)} |`),
         ...(t.reported ? [`| **Total** | | **${n(t.input)}** | ${n(t.cached)} | **${n(t.output)}** | ${n(t.thinking)} | |`] : [])].join('\n'));

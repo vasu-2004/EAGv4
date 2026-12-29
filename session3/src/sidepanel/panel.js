@@ -66,17 +66,19 @@ const TITLE = {
   find_tools: v => `Search tools for ${quote(v.query)}`,
   run_text_tool: v => `Run ${toolName(v.tool_id)}`,
   run_file_tool: v => `Run ${toolName(v.tool_id)} on ${plural([].concat(v.file_ids || []).length, 'file')}`,
-  read_earlier_result: v => `Look at step ${v.step} again`,
+  read_earlier_result: v => v.message != null ? 'Look at an earlier message again' : `Look at ${v.part === 'input' ? 'the input of ' : ''}step ${v.step} again`,
+  save_page_as_markdown: v => `Save ${v.tab_id ? `tab ${v.tab_id}` : 'the current page'} as Markdown`,
+  run_program: v => `Run a program: ${v.purpose || ''}`,
   list_files: () => 'Check the files in this chat',
   save_text_file: v => `Save ${v.filename}`,
   make_qr_code: v => `Make a QR code for ${quote(v.text)}`,
   list_tabs: () => 'List open tabs',
   read_page: v => v.tab_id ? `Read tab ${v.tab_id}` : 'Read the current page',
   find_in_page: v => `Find ${quote(v.query)} on the page`,
-  page_links: () => 'Collect the links on the page',
+  page_links: v => v.filter ? `Look for links with ${quote(v.filter)}` : 'Collect the links on the page',
   page_metadata: () => 'Check the page’s SEO details',
   screenshot_page: () => 'Take a screenshot of the page',
-  list_page_elements: () => 'Find the buttons and fields on the page',
+  list_page_elements: v => v.filter ? `Look for buttons and fields with ${quote(v.filter)}` : 'Find the buttons and fields on the page',
   page_action: v => v.action === 'type' ? `Type ${quote(v.text, 40)} into field #${v.element_id}` : v.action === 'select' ? `Select ${quote(v.text, 40)} in field #${v.element_id}` : `Click element #${v.element_id}`,
   capture_page_images: () => 'Capture the images on the page',
   scroll_page: v => `Scroll the page (${v.direction})`,
@@ -87,7 +89,7 @@ const TITLE = {
   save_to_downloads: v => `Save ${v.filename || files.get(v.file_id)?.name || 'the file'} to Downloads`,
 };
 const titleOf = i => TITLE[i.name]?.(i.input || {}) || i.name;
-const BADGE = { waiting: 'Needs approval', declined: 'Declined', failed: 'Failed', stopped: 'Stopped', unknown: 'Unclear' };
+const BADGE = { waiting: 'Needs approval', declined: 'Declined', failed: 'Failed', stopped: 'Stopped', unknown: 'Unclear', 'waiting for list': 'List first' };
 const MAX_SHOWN = 20000;
 function readable(text) {
   let t = String(text ?? '');
@@ -119,12 +121,13 @@ const VIEWS = {
 };
 function stepView(first) {
   const title = titleOf(first), badge = el('span', { class: 'badge', hidden: true }), count = el('span', { class: 'count' });
-  const body = el('div', { class: 'io' }, el('h4', {}, 'Input'), el('pre', {}, clipped(readable(JSON.stringify(first.input ?? {})))));
+  const body = el('div', { class: 'io' }, el('h4', {}, 'Input'), ...(first.name === 'run_program' && first.input?.code ? [el('pre', {}, clipped(readable(JSON.stringify({ ...first.input, code: undefined })))), el('h4', {}, 'Program'), el('pre', {}, clipped(String(first.input.code)))] : [el('pre', {}, clipped(readable(JSON.stringify(first.input ?? {}))))]));
   const node = el('div', { class: 'step tool' }, el('details', { ontoggle: e => { if (e.target.open) follow = false; } },
     el('summary', {}, el('span', { class: 'what' }, el('span', { class: 'fn' }, first.name), ' ', el('b', {}, title)), badge, count), body));
   let card = null, asked = '', finished = false;
   return { node, update(i) {
     node.dataset.state = i.state; badge.textContent = BADGE[i.state] || ''; badge.hidden = !BADGE[i.state];
+    if (i.result == null && i.progress) count.textContent = i.progress;
     if (i.ask) {
       if (!card || asked !== i.ask.text) { card = el('div', { class: 'confirm' }); node.append(card); asked = i.ask.text; }
       const open = i.ask.answer == null && i.state === 'waiting';
@@ -132,7 +135,7 @@ function stepView(first) {
       else {
         const reply = ok => () => { card.querySelectorAll('button').forEach(b => { b.disabled = true; }); post({ cmd: 'answer', id: i.id, ok }); };
         card.classList.remove('settled');
-        card.replaceChildren(el('p', {}, i.ask.text), el('div', { class: 'row' }, el('button', { class: 'btn primary', onclick: reply(true) }, 'Approve'), el('button', { class: 'btn', onclick: reply(false) }, 'Decline')));
+        card.replaceChildren(el('p', {}, i.ask.text), ...(i.ask.limits ? [el('ul', {}, i.ask.limits.map(t => el('li', {}, t)))] : []), ...(i.ask.code ? [el('pre', { class: 'code', tabindex: '0' }, i.ask.code)] : []), el('div', { class: 'row' }, el('button', { class: 'btn primary', onclick: reply(true) }, 'Approve'), el('button', { class: 'btn', onclick: reply(false) }, 'Decline')));
         setTimeout(() => card.scrollIntoView({ block: 'nearest' })); // even if the user scrolled away
       }
     }

@@ -43,7 +43,7 @@ export async function fetchOne(url, tab) {
   const blob = await dataURLToBlob(r.data), ext = (new URL(url).pathname.match(/\.([a-z0-9]{2,5})$/i)?.[1] || '').toLowerCase();
   if (/text\/html/i.test(r.type) && ext && !/^(html?|php|aspx?|jsp)$/.test(ext)) throw new Error('not available: the site sent a web page instead of the file');
   if (ext === 'pdf' && !(await blob.slice(0, 1024).text()).includes('%PDF')) throw new Error('not available: this is not a valid PDF');
-  return { name: safeName(r.name), blob };
+  return { name: safeName(r.name), blob, from: r.from }; // from: the address after redirects
 }
 /** Fetch several addresses, a few at a time, keeping their order. */
 export async function fetchFiles(urls, tab) {

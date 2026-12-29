@@ -33,7 +33,7 @@ async function findTab(old) {
 const runner = new Runner({
   store, makeProvider, executeTool, findTab, version: chrome.runtime.getManifest().version, toolNames: AGENT_TOOLS.map(t => t.name),
   autoApprove: async () => !!(await getSettings()).ai.autoApproveActions,
-  tokenBudget: async () => (await getSettings()).ai.tokenBudget,
+  listFirst: true, tokenBudget: async () => (await getSettings()).ai.tokenBudget,
   modelImage: f => offscreen('image', { key: f.key }),
   emit(event) {
     if (event.type === 'model') model = event.label;

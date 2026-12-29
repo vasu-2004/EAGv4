@@ -29,7 +29,9 @@ async function lab(script) {
     if (!s) { r.statusCode = 500; return r.end('script ran out'); }
     if (s.status) { r.statusCode = s.status; return r.end('fake error'); }
     if (s.cut) { r.write(JSON.stringify({ message: { content: s.cut } }) + '\n'); return setTimeout(() => r.destroy(), 300); }
-    r.end(JSON.stringify({ message: { role: 'assistant', content: s.text || '', tool_calls: s.name ? [{ function: { name: s.name, arguments: s.args } }] : undefined }, done: true, eval_count: 1, prompt_eval_count: s.tokens || 1 }) + '\n');
+    const calls = s.name ? [{ function: { name: s.name, arguments: s.args } }] : undefined; // the first tool call of a request comes with a task list, as the agent demands
+    if (calls && s.name !== 'update_tasks' && !m.slice(m.findLastIndex(x => x.role === 'user') + 1).some(x => x.tool_calls?.some(c => c.function.name === 'update_tasks'))) calls.push({ function: { name: 'update_tasks', arguments: { tasks: [{ text: 'Do it', status: 'done' }] } } });
+    r.end(JSON.stringify({ message: { role: 'assistant', content: s.text || '', tool_calls: calls }, done: true, eval_count: 1, prompt_eval_count: s.tokens || 1 }) + '\n');
   });
   await new Promise(r => t.server.listen(0, '127.0.0.1', r)); t.site = `http://127.0.0.1:${t.server.address().port}`;
   const dir = await mkdtemp(path.join(TMP, 'p-'));
@@ -168,12 +170,21 @@ const CHECKS = {
       await t.panel.click('.resume-card button:has-text("Resume")'); await t.said('Under the new budget');
     } finally { await t.end(); }
   },
+  async 'worker stopped during a program: not run again, and the agent knows what was done'() {
+    const code = 'let tab_id; for (const n of [1, 2, 3, 4]) { ({ tab_id } = await tools.open_tab({ url: SITE + "/p" + n, tab_id })); if (n === 2) await sleep(60000); }';
+    const t = await lab([]); t.script.push(tool('run_program', { purpose: 'Open pages', code: code.replace('SITE', `"${t.site}"`), sites: ['127.0.0.1'], max_pages: 4, max_downloads: 0 }), say('Went on by hand'));
+    try {
+      await t.ask('Open them'); await t.panel.click('.confirm button:has-text("Approve")'); await t.panel.waitForSelector('.step .count:has-text("2 calls so far")'); await t.kill(); await t.said('Went on by hand');
+      const told = JSON.stringify(t.requests.at(-1)); ok(/Outcome unknown/.test(told) && /already finished these calls[^]*\/p1[^]*\/p2/.test(told) && !/\/p3 /.test(told), told.slice(-900)); ok(t.requests.length === 2, 'calls ' + t.requests.length);
+      ok(await t.panel.locator('.step[data-state=unknown]').count() === 1, 'not marked'); ok(!t.ctx.pages().some(p => /\/p3/.test(p.url())), 'it kept running');
+    } finally { await t.end(); }
+  },
   async 'the task stays on its own tab'() {
     const g = gate(), t = await lab([g.then(tool('read_page')), say('Read')]);
     try {
       await t.ask('Read this'); await until(() => t.requests.length === 1, 'first call');
       const other = await t.ctx.newPage(); await other.goto(t.site + '/other'); await other.bringToFront(); g.open(); await t.said('Read');
-      const r = JSON.stringify(t.requests[1].at(-1)); ok(/This is \/shop/.test(r) && !/This is \/other/.test(r), r.slice(0, 200));
+      const r = JSON.stringify(t.requests[1].slice(-2)); ok(/This is \/shop/.test(r) && !/This is \/other/.test(r), r.slice(0, 200));
     } finally { await t.end(); }
   },
 };

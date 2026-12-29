@@ -42,6 +42,7 @@ header .btn { padding: 4px 8px; font-size: 15px; }
 .io h4 { margin: 0 0 3px; font-size: 11px; font-weight: 600; color: var(--muted); }
 .io pre { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 .io pre + h4 { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.step .confirm ul { margin: 0 0 8px; padding-left: 18px; } .step .confirm .code { max-height: 240px; overflow: auto; margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .step .confirm { margin-top: 6px; } .step .confirm.settled { border: 0; background: none; padding: 0; }
 #working { display: flex; justify-content: space-between; color: var(--muted); }
 #working > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

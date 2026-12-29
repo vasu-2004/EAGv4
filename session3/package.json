@@ -1,10 +1,10 @@
 {
   "name": "toolnest",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test --test-timeout=20000 --test-force-exit test/unit.test.mjs test/runner.test.mjs test/compress.test.mjs test/progress.test.mjs",
+    "test": "node --test --test-timeout=20000 --test-force-exit test/unit.test.mjs test/runner.test.mjs test/compress.test.mjs test/progress.test.mjs test/context.test.mjs test/program.test.mjs",
     "build": "node build.mjs",
     "release": "node build.mjs --minify",
     "e2e": "node build.mjs && node test/e2e.mjs"

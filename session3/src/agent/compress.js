@@ -3,6 +3,8 @@
 import { taskText } from './progress.js';
 export const LIMIT = 50000;            // tokens; compress above this, or above 70% of a smaller model's limit
 const KEEP_ROUNDS = 3, SMALL = 800;    // the newest rounds, and results this short (characters), stay as they are
+export const BIG = 2000, AGE = 4;       // a text this long (characters) is shortened once this many model rounds came after it
+const BATCH = 6000, STALE = 8;         // shorten when this much can go at once, or when one is this many rounds old: each change costs the provider's cache
 const IMAGE = 1000;                    // rough tokens per image
 
 const text = b => typeof b === 'string' ? b : (b || []).filter(x => x.type === 'text').map(x => x.text).join('\n');
@@ -14,6 +16,7 @@ const SHAPES = {
   claude: {
     results: m => m.role === 'user' && Array.isArray(m.content) ? m.content.filter(b => b.type === 'tool_result').map(b => ({ id: b.tool_use_id, text: text(b.content), images: pics(b.content).length })) : [],
     edit: (m, f) => ({ ...m, content: m.content.map(b => { const t = b.type === 'tool_result' ? f({ id: b.tool_use_id, text: text(b.content), images: pics(b.content).length }) : null; return t == null ? b : { ...b, content: t }; }) }),
+    rewrite: (m, says, calls) => ({ ...m, content: typeof m.content === 'string' ? says(m.content) ?? m.content : m.content.map(b => b.type === 'text' ? { ...b, text: says(b.text) ?? b.text } : b.type === 'tool_use' ? { ...b, input: calls(b.id, b.input) } : b) }),
     said: m => ({ text: text(m.content), calls: Array.isArray(m.content) ? m.content.filter(b => b.type === 'tool_use').map(b => ({ name: b.name, args: b.input })) : [] }),
     images: m => pics(m.content), user: (t, images) => ({ role: 'user', content: [...images, { type: 'text', text: t }] }),
     prepend: (m, t, images) => ({ ...m, content: [...images, { type: 'text', text: t }, ...blocks(m.content)] }),
@@ -22,6 +25,7 @@ const SHAPES = {
   bridge: {
     results: m => m.role === 'tool' ? m.results.map(r => ({ id: r.id, text: r.text, images: r.images?.length || 0 })) : [],
     edit: (m, f) => ({ ...m, results: m.results.map(r => { const t = f({ id: r.id, text: r.text, images: r.images?.length || 0 }); return t == null ? r : { ...r, text: t, images: [] }; }) }),
+    rewrite: (m, says, calls) => ({ ...m, text: m.text ? says(m.text) ?? m.text : m.text, ...(m.tool_calls ? { tool_calls: m.tool_calls.map(c => ({ ...c, args: calls(c.id, c.args) })) } : {}) }),
     said: m => ({ text: m.text || '', calls: m.tool_calls || [] }),
     images: m => m.images || [], user: (t, images) => ({ role: 'user', text: t, images }),
     prepend: (m, t, images) => ({ ...m, text: `${t}\n\n${m.text}`, images: [...images, ...(m.images || [])] }),
@@ -30,6 +34,7 @@ const SHAPES = {
   ollama: {
     results: m => m.role === 'tool' ? [{ id: m.tool_call_id, text: m.content, images: 0 }] : [],
     edit: (m, f) => { const t = f({ id: m.tool_call_id, text: m.content, images: 0 }); return t == null ? m : { ...m, content: t }; },
+    rewrite: (m, says, calls) => ({ ...m, content: m.content ? says(m.content) ?? m.content : m.content, ...(m.tool_calls ? { tool_calls: m.tool_calls.map(c => ({ ...c, function: { ...c.function, arguments: typeof c.function.arguments === 'string' ? c.function.arguments : calls(c.id, c.function.arguments) } })) } : {}) }),
     said: m => ({ text: m.content || '', calls: (m.tool_calls || []).map(c => ({ name: c.function.name, args: c.function.arguments })) }),
     images: m => m.images || [], user: (t, images) => ({ role: 'user', content: t, ...(images.length ? { images } : {}) }),
     prepend: (m, t, images) => ({ ...m, content: `${t}\n\n${m.content}`, ...(images.length || m.images ? { images: [...images, ...(m.images || [])] } : {}) }),
@@ -48,7 +53,37 @@ export function estimate(v, key = '') {
 }
 
 const num = n => n.toLocaleString('en-US');
-const stub = (step, name, full) => `[Shortened to save space] Step ${step}, ${name}: ${num(full.length)} characters. It starts with:\n${full.slice(0, 300)}…\n[For the full text, call read_earlier_result with step ${step}.]`;
+/** The first words of a text; for a page that was read, of the page's own text. */
+export function firstWords(t, words = 18) {
+  const inner = t.match(/"text": ?"((?:[^"\\]|\\.){40,})/)?.[1]?.slice(0, 600).replace(/\\[nrt]/g, ' ').replace(/\\(.)/g, '$1');
+  const w = (inner || t.slice(0, 600)).trim().split(/\s+/).slice(0, words).join(' '); return w.length > 160 ? w.slice(0, 160) : w;
+}
+/** What stands in for a long text. `where` says how to get the text back. */
+export const placeholder = (full, where) => `"${firstWords(full)}…"\n[This text was truncated: ${num(full.length)} characters. For the full, exact text call read_earlier_result with ${where}.]`;
+export const isPlaceholder = t => /\[This text was truncated: [\d,.]+ characters\. For the full, exact text call read_earlier_result/.test(t);
+
+/**
+ * Replace long texts that the model got or wrote some rounds ago. look: { call(id) → { step, result }, message(text, role) → { id, text } } or null when the saved chat does not have it.
+ * → { messages, count, saved } ; `messages` is the same array when it is not worth it yet.
+ */
+export function fade(kind, messages, look, age = AGE) {
+  const s = SHAPES[kind]; let count = 0, saved = 0, oldest = 0, rounds = 0; const out = [...messages];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i], turn = m.role === 'assistant';
+    if (rounds >= age && m.role !== 'system') {
+      const put = (t, where) => { const p = placeholder(t, where); count++; saved += t.length - p.length; oldest = Math.max(oldest, rounds); return p; };
+      const long = t => typeof t === 'string' && t.length > BIG && !isPlaceholder(t);
+      if (isResult(s, m)) out[i] = s.edit(m, r => { const hit = long(r.text) && look.call(r.id); return hit ? put(r.text.length > hit.result.length ? hit.result : r.text, `step ${hit.step}, part "result"`) : null; });
+      else out[i] = s.rewrite(m, t => { const hit = long(t) && look.message(t, m.role); return hit ? t.replace(hit.text, () => put(hit.text, `message ${hit.id}`)) : null; }, (id, args) => {
+        const hit = look.call(id), go = v => long(v) ? put(v, `step ${hit.step}, part "input"`) : Array.isArray(v) ? v.map(go) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, go(x)])) : v;
+        return hit ? go(args) : args;
+      });
+    }
+    if (turn) rounds++;
+  }
+  return saved >= BATCH || (count && oldest >= STALE) ? { messages: out, count, saved } : { messages, count: 0, saved: 0 };
+}
+const stub = (step, full) => placeholder(full, `step ${step}, part "result"`);
 const NO_PICTURE = '[The image was removed to save space. Take a new screenshot if you need to look again.]';
 const isResult = (s, m) => s.results(m).length > 0;
 
@@ -58,7 +93,8 @@ export function shorten(kind, messages, find, keep = KEEP_ROUNDS) {
   while (from > 0 && rounds < keep) { from--; if (messages[from].role === 'assistant') rounds++; }
   const out = messages.map((m, i) => i >= from || !isResult(s, m) ? m : s.edit(m, r => {
     const hit = find(r.id); if (!hit) return null; // not in the saved chat, so it could not be read again
-    if (r.text.length > SMALL) { steps.push(hit.step); return stub(hit.step, hit.name, hit.result); }
+    if (isPlaceholder(r.text)) return null;
+    if (r.text.length > SMALL) { steps.push(hit.step); return stub(hit.step, hit.result); }
     if (r.images) { steps.push(hit.step); return `${r.text}\n${NO_PICTURE}`; }
     return null;
   }));

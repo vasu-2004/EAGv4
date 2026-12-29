@@ -38,6 +38,7 @@ const watch = page => { page.on('pageerror', e => errors.push(`${page.url().spli
 const site = 'http://toolnest.test/';
 await ctx.route(site + '**', r => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><title>Acme Pricing</title><meta name="description" content="Plans and pricing for Acme, the friendly widget company. Simple monthly billing."></head><body><h1>Pricing</h1><p>Starter plan costs $9 per month. Pro plan costs $29 per month.</p><a href="https://example.com/docs">Docs</a> <a href="/signup">Sign up</a><button id="buy">Buy Pro</button><input placeholder="Email"></body></html>` }));
 
+const LIST = { type: 'tool_use', id: 'list', name: 'update_tasks', input: { tasks: [{ text: 'Do it', status: 'done' }] } }; // the agent must write a list before other tools run
 const app = watch(await ctx.newPage());
 await check('workspace home renders', async () => {
   await app.goto(url('app/app.html'));
@@ -168,7 +169,7 @@ const msg = (content, stop) => {
 };
 await ctx.route('https://api.anthropic.com/**', async r => {
   const body = JSON.parse(r.request().postData()); seen.push(body); turn++;
-  const reply = turn === 1 ? msg([{ type: 'text', text: 'Reading the page.' }, { type: 'tool_use', id: 'tu1', name: 'read_page', input: {} }], 'tool_use')
+  const reply = turn === 1 ? msg([{ type: 'text', text: 'Reading the page.' }, { type: 'tool_use', id: 'tu1', name: 'read_page', input: {} }, LIST], 'tool_use')
     : turn === 2 ? msg([{ type: 'tool_use', id: 'tu2', name: 'run_text_tool', input: { tool_id: 'word-count', input: 'Starter plan costs $9 per month.' } }], 'tool_use')
     : turn === 3 ? msg([{ type: 'tool_use', id: 'tu3', name: 'save_text_file', input: { filename: 'pricing.md', content: '- Starter: $9/mo\n- Pro: $29/mo' } }], 'tool_use')
     : msg([{ type: 'text', text: '**Pricing:** Starter is $9/month and Pro is $29/month. I saved `pricing.md` for you.' }], 'end_turn');
@@ -193,7 +194,7 @@ await check('agent: multi-step tool loop with mocked Claude', async () => {
   if (steps.join() !== 'done|read_page|Read the current page,done|run_text_tool|Run Word & Character Counter,done|save_text_file|Save pricing.md') throw new Error('timeline: ' + steps.join());
   if (await panel.locator('.say:has-text("Reading the page.")').count() !== 1 || await panel.locator('.say').count() !== 1) throw new Error('only text before a tool call should be a progress note');
   if (await panel.locator('#working').count()) throw new Error('working row left behind');
-  if (!/4 model calls · 3 tool calls · 120 tokens \(40 in, 80 out\)/.test(await panel.locator('.run-foot').innerText())) throw new Error('footer: ' + await panel.locator('.run-foot').innerText());
+  if (!/4 model calls · 4 tool calls · 120 tokens \(40 in, 80 out\)/.test(await panel.locator('.run-foot').innerText())) throw new Error('footer: ' + await panel.locator('.run-foot').innerText());
   const [saved] = await Promise.all([panel.waitForEvent('download'), panel.click('.run-foot button:has-text("Save log")')]);
   const md = await (await import('node:fs/promises')).readFile(await saved.path(), 'utf8');
   if (!/^toolnest-log-.*what-does-this-page-charge.*\.md$/.test(saved.suggestedFilename())) throw new Error('log name ' + saved.suggestedFilename());
@@ -209,7 +210,7 @@ await check('agent: page_action asks for approval and respects Decline', async (
   await ctx.unroute('https://api.anthropic.com/**');
   let n = 0;
   await ctx.route('https://api.anthropic.com/**', async r => { seen.push(JSON.parse(r.request().postData())); n++;
-    const body = n === 1 ? msg([{ type: 'tool_use', id: 'c1', name: 'list_page_elements', input: {} }], 'tool_use')
+    const body = n === 1 ? msg([{ type: 'tool_use', id: 'c1', name: 'list_page_elements', input: {} }, LIST], 'tool_use')
       : n === 2 ? msg([{ type: 'tool_use', id: 'c2', name: 'page_action', input: { action: 'click', element_id: 1 } }], 'tool_use')
       : msg([{ type: 'text', text: 'Okay, I did not click it.' }], 'end_turn');
     await r.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body }); });
@@ -235,6 +236,7 @@ await check('agent: bad API key shows a clear error', async () => {
 
 // The helper is replaced by a fake native-messaging port: each request gets the next scripted reply.
 // The agent calls it from the service worker, the settings dialog from the panel.
+const HELPER_LIST = { type: 'tool_call', id: 'list', name: 'update_tasks', args: LIST.input };
 const worker = () => ctx.serviceWorkers().find(w => w.url().includes(id));
 const fakeHelper = async (panel, replies) => { for (const t of [panel, worker()]) await t.evaluate(replies => {
   globalThis.sent = []; globalThis.replies = replies;
@@ -251,7 +253,7 @@ const sentToModel = async () => (await worker().evaluate(() => globalThis.sent))
 await check('agent: local helper (Gemini / Vertex) tool loop', async () => {
   const panel = ctx.pages().find(p => p.url().includes('sidepanel'));
   await fakeHelper(panel, [
-    [{ type: 'tool_call', id: 'local_1', name: 'read_page', args: {}, signature: 'c2ln' }, { type: 'done', finish: 'stop' }],
+    [{ type: 'tool_call', id: 'local_1', name: 'read_page', args: {}, signature: 'c2ln' }, HELPER_LIST, { type: 'done', finish: 'stop' }],
     [{ type: 'text', text: 'Starter costs ' }, { type: 'text', text: '**$9**.' }, { type: 'done', finish: 'stop' }],
     [{ type: 'error', message: 'Google sign-in has expired' }], 'exit', 'exit', 'exit', []]);
   await web.bringToFront();
@@ -286,8 +288,8 @@ await ctx.route(site + 'days', r => r.fulfill({ contentType: 'text/html', body: 
   <script>dl.onclick = async e => { e.preventDefault(); const b = await (await fetch('/files/day-1.pdf')).blob(), a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = 'day-1.pdf'; document.body.append(a); a.click(); a.remove(); URL.revokeObjectURL(u); }<\/script>` }));
 const callTool = (name, args) => [{ type: 'tool_call', id: 'x' + name + JSON.stringify(args).length, name, args }, { type: 'done', finish: 'stop' }];
 const say = text => [{ type: 'text', text }, { type: 'done', finish: 'stop' }];
-const panel2 = async replies => { const p = ctx.pages().find(p => p.url().includes('sidepanel')); await p.click('#new'); await p.waitForSelector('#empty'); await fakeHelper(p, replies); return p; };
-const results2 = async () => (await sentToModel()).at(-1).messages.flatMap(m => m.results || []);
+const panel2 = async replies => { const p = ctx.pages().find(p => p.url().includes('sidepanel')); await p.click('#new'); await p.waitForSelector('#empty'); if (replies[0][0].type === 'tool_call') replies[0].splice(1, 0, HELPER_LIST); await fakeHelper(p, replies); return p; };
+const results2 = async () => (await sentToModel()).at(-1).messages.flatMap(m => m.results || []).filter(r => r.name !== 'update_tasks');
 await check('agent: catches a page download, fetches a series, merges and saves', async () => {
   await web.goto(site + 'days');
   const p = await panel2([callTool('page_links', {}), callTool('list_page_elements', {}), callTool('page_action', { action: 'click', element_id: 2, expect_download: true }),
@@ -379,7 +381,65 @@ await check('workspace: Extract Page Images shows captions and downloads the ZIP
   await app.screenshot({ path: `${SHOTS}/14-page-images.png` });
 });
 
-await ctx.close(); await rm(TMP, { recursive: true, force: true });
+// --- whole pages as Markdown, long lists and programs ---
+const story = Array.from({ length: 1500 }, (_, i) => `<p>Paragraph ${i} has <b>bold ${i}</b> and <a href="/x${i}">a link</a>, and then some more plain words to make it long enough.</p>`).join('');
+await ctx.route(site + 'long', r => r.fulfill({ contentType: 'text/html', body: `<!doctype html><title>Long: page</title><nav><a href="/">Menu item</a></nav><main><h1>Long</h1>${story}<h2>The end</h2><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table></main>` }));
+await ctx.route(site + 'many', r => r.fulfill({ contentType: 'text/html', body: `<!doctype html><title>Many</title>${Array.from({ length: 300 }, (_, i) => `<a href="/item-${i}">Item ${i}</a> `).join('')}<button onclick="document.title='Went on'">Next page</button>` }));
+// A real server, because Playwright does not see the first request of a tab that the extension opens.
+let leaked = 0;
+const book = (await import('node:http')).createServer((q, res) => { const n = q.url.split('/').pop(); const r = { fulfill: ({ status = 200, body }) => { res.writeHead(status, { 'content-type': 'text/html', 'access-control-allow-origin': '*' }); res.end(body); } }; const page = (t, b) => r.fulfill({ body: `<!doctype html><title>${t}</title><h1>${t}</h1>${b}` }); if (n.startsWith('leak')) leaked++;
+  return n === 'index' ? page('Contents', [1, 2, 3, 4, 5].map(i => `<a href="ch-${i}">Chapter ${i}</a> `).join('') + '<a href="preface">Preface</a>') : n === 'ch-4' ? r.fulfill({ status: 404, body: '<title>Not here</title>' }) : n === 'away' ? page('Away', '<script>location.replace("http://127.0.0.1:' + book.address().port + '/book/other")</script>') : page(`Text of ${n}`, `<p>Words of ${n}.</p>`); });
+await new Promise(r => book.listen(0, r)); const shelf = `http://localhost:${book.address().port}/book/`;
+const approve = async (p, t) => { const c = p.locator('.confirm:not(.settled)', { hasText: t }); await c.waitFor({ timeout: 20000 }); return c; };
+const program = (code, more = {}) => callTool('run_program', { purpose: 'Test program', code, sites: ['localhost'], max_pages: 10, max_downloads: 0, ...more });
+
+await check('agent: saves a whole long page as Markdown without the text going to the model', async () => {
+  await web.goto(site + 'long');
+  const p = await panel2([callTool('save_page_as_markdown', { to_downloads: true }), callTool('read_page', { heading: 'The end' }), callTool('read_page', { start: 1000, max_chars: 100 }), callTool('read_page', { heading: 'Nowhere' }), say('Saved')]);
+  await web.bringToFront(); await p.fill('#input', 'Save this page'); await p.press('#input', 'Enter'); await p.waitForSelector('.msg.assistant:has-text("Saved")', { timeout: 30000 });
+  const [md, end, part, none] = await results2(p), r = JSON.parse(md.text.split('\n(')[0]);
+  if (r.text_kept_percent !== 100 || r.name !== 'Long- page.md' || r.characters < 150000 || md.text.length > 3000 || !r.saved_to_downloads_as) throw new Error(md.text.slice(0, 600));
+  const [d] = await Promise.all([p.waitForEvent('download'), p.locator('.file-chip', { hasText: 'Long- page.md' }).click()]), t = await (await import('node:fs/promises')).readFile(await d.path(), 'utf8');
+  if (!t.includes('Paragraph 1499 has **bold 1499** and [a link](http://toolnest.test/x1499)') || !/\| A \| B \|/.test(t) || /Menu item/.test(t)) throw new Error('content: ' + t.slice(-400));
+  if (!/"text": "The end/.test(end.text) || !/Characters 1000–1100 of \d+ are shown\. Call read_page with start: 1100/.test(part.text) || !none.is_error || !/Long/.test(none.text)) throw new Error(end.text.slice(0, 300) + part.text.slice(-300) + none.text);
+});
+await check('agent: finds and clicks a button far down a long list', async () => {
+  await web.goto(site + 'many');
+  const p = await panel2([callTool('list_page_elements', {}), callTool('list_page_elements', { filter: 'next' }), callTool('page_action', { action: 'click', element_id: 301 }), callTool('page_links', { offset: 290 }), callTool('page_links', {}), say('Clicked')]);
+  await web.bringToFront(); await p.fill('#input', 'Go to the next page'); await p.press('#input', 'Enter'); await (await approve(p, 'Next page')).locator('text=Approve').click(); await p.waitForSelector('.msg.assistant:has-text("Clicked")', { timeout: 20000 });
+  const [, next, , last, links] = await results2(p), all = (await sentToModel())[1].messages.flatMap(m => m.results || [])[0]; // later it is truncated
+  if (!/1–150 of 301/.test(all.text) || !/may still exist/.test(all.text) || JSON.parse(next.text).elements[0].id !== 301 || await web.title() !== 'Went on') throw new Error(JSON.stringify([all.text.slice(-300), await web.title()]));
+  if (JSON.parse(last.text.split('\n')[0]).links.length !== 10 || !/item-\{n\} with \{n\} from 0 to 299/.test(links.text)) throw new Error(links.text.slice(-500));
+});
+await check('agent: a program saves a series with one approval, and reports what is missing', async () => {
+  await web.goto(shelf + 'index');
+  const code = 'const { links } = await tools.page_links(); const out = []; let tab_id;\nfor (const l of links) { try { ({ tab_id } = await tools.open_tab({ url: l.href, tab_id })); const f = await tools.save_page_as_markdown({ tab_id }); out.push([l.text, f.name, f.text_kept_percent]); } catch (e) { out.push([l.text, e.message]); } }\nlog("tab", tab_id); return out;';
+  const p = await panel2([program(code), say('All chapters')]), tabs = ctx.pages().length;
+  await web.bringToFront(); await p.fill('#input', 'Save every chapter'); await p.press('#input', 'Enter'); const card = await approve(p, 'Run this program? Test program');
+  for (const t of ['Websites: localhost', 'Opens at most 10 pages', 'tools.save_page_as_markdown']) if (!(await card.innerText()).includes(t)) throw new Error('card: ' + await card.innerText());
+  await p.screenshot({ path: `${SHOTS}/17-agent-program.png` }); await card.locator('text=Approve').click(); await p.waitForSelector('.msg.assistant:has-text("All chapters")', { timeout: 40000 });
+  const [r] = await results2(p); if (r.is_error || !/The program finished\. 12 tool calls, 6 pages opened/.test(r.text) || !/Chapter 4[^\]]*does not exist: the site answered 404/.test(r.text) || !/Text of preface\.md/.test(r.text)) throw new Error(r.text);
+  if (await p.locator('.file-chip').count() !== 5 || ctx.pages().length !== tabs + 1 || await p.locator('.confirm').count() !== 1) throw new Error(`${JSON.stringify(r.text)} ${JSON.stringify(await p.locator('.step.tool').last().innerText())} files ${await p.locator('.file-chip').count()}, tabs ${ctx.pages().length - tabs}`);
+});
+await check('agent: a program has no network or Chrome access, and stays on the approved website', async () => {
+  await web.goto(shelf + 'index');
+  const code = `const r = {}; const t = async (n, f) => { try { r[n] = 'OK ' + await f(); } catch (e) { r[n] = 'no: ' + e.message; } };
+    await t('fetch', () => fetch('${shelf}leak')); await t('import', () => import('${shelf}leak.js')); await t('scripts', () => importScripts('${shelf}leak.js')); await t('socket', () => new Promise((a, b) => { const s = new WebSocket('ws://localhost:${book.address().port}/leak'); s.onopen = a; s.onerror = () => b(new Error('blocked')); }));
+    r.chrome = typeof chrome === 'undefined' || !chrome.runtime?.id; r.page = typeof document; await t('db', () => new Promise((a, b) => { const q = indexedDB.open('toolnest-agent'); q.onsuccess = a; q.onerror = () => b(q.error); }));
+    await t('site', () => tools.open_tab({ url: 'http://127.0.0.1:1/' })); await t('redirect', () => tools.open_tab({ url: '${shelf}away' }).then(async x => { await sleep(1500); return JSON.stringify(await tools.read_page({ tab_id: x.tab_id })); })); return r;`;
+  const p = await panel2([program(code), program('for (;;) {}'), say('Safe')]);
+  await web.bringToFront(); await p.fill('#input', 'Try'); await p.press('#input', 'Enter'); for (let i = 0; i < 2; i++) { const c = await approve(p, 'Run this program?'); await c.locator('text=Approve').click(); await c.waitFor({ state: 'detached' }).catch(() => {}); }
+  await p.waitForSelector('.msg.assistant:has-text("Safe")', { timeout: 60000 }); const [a, b] = await results2(p), r = JSON.parse(a.text.match(/\{[^]*\n\}/)[0]);
+  if (leaked || ['fetch', 'import', 'scripts', 'socket', 'db', 'site', 'redirect'].some(k => !/^no: /.test(r[k])) || r.chrome !== true || r.page !== 'undefined' || !/127\.0\.0\.1 is not one of the approved/.test(r.site) || !/127\.0\.0\.1 is not one of/.test(r.redirect)) throw new Error(`${leaked} ${JSON.stringify(r)}`);
+  if (!b.is_error || !/hung/.test(b.text)) throw new Error('hang: ' + b.text);
+});
+await check('agent: Stop ends a program at once', async () => {
+  await web.goto(shelf + 'index'); const p = await panel2([program('await tools.list_tabs(); await sleep(60000); return 1')]);
+  await web.bringToFront(); await p.fill('#input', 'Wait'); await p.press('#input', 'Enter'); await (await approve(p, 'Run this program?')).locator('text=Approve').click(); await p.waitForSelector('.step .count:has-text("1 call so far")'); await p.click('#stop');
+  await p.waitForSelector('.step[data-state=stopped]', { timeout: 8000 }); await p.waitForSelector('.msg.note:has-text("Stopped.")');
+});
+
+book.close(); await ctx.close(); await rm(TMP, { recursive: true, force: true });
 console.log(results.join('\n'));
 if (errors.length) { console.log('\nPage errors:\n  ' + [...new Set(errors)].join('\n  ')); }
 console.log(`\n${results.filter(r => r.startsWith('✓')).length} passed, ${failed} failed`);

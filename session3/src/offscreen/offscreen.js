@@ -34,6 +34,16 @@ const OPS = {
   async url({ key }) { return URL.createObjectURL(await getFile(key)); },
   revoke({ url }) { URL.revokeObjectURL(url); },
 };
+// A program of the agent: one sandboxed frame per program. This page only passes messages between it and the service worker.
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== 'program' || port.sender?.id !== chrome.runtime.id) return;
+  const frame = document.createElement('iframe'), { port1, port2 } = new MessageChannel(); let gone = false;
+  port1.onmessage = e => { if (!gone) port.postMessage(e.data); };
+  port.onMessage.addListener(m => port1.postMessage(m)); // waits in the channel until the frame is ready
+  port.onDisconnect.addListener(() => { gone = true; port1.close(); frame.remove(); });
+  frame.onload = () => frame.contentWindow.postMessage('start', '*', [port2]);
+  frame.src = '../sandbox/sandbox.html'; document.body.append(frame);
+});
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m?.to !== 'offscreen' || sender.id !== chrome.runtime.id) return;
   (async () => OPS[m.op](m.args))().then(value => reply({ value: value ?? null }), e => reply({ error: e?.message || String(e) }));

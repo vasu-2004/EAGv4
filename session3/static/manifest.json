@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Toolnest — Local Tools & AI Agent",
   "short_name": "Toolnest",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxO4yNM3Jn1irdZB6V1jkro3/BZOban8Jnwz4A9fsnL2Sms4QTPc7GNIrTRfBJJNKUL6E5j9gqGMAkpLkX8fUAX+riT6C6OSMSP8ptLIDBZvra/6vUOwY07wKVfwl/Q/VBW2TDVOsQzriI5AJNalGmMRVtnn/Ys+O95JBQtMe3+ARMgBRYal46PxaaM9epB3iTQ5soYzQE+AiJC/spev9bKhFEePSRcVbpuY2fNXud3Ut6M0jVaLRZyJhrWOoEwZFB+vXLMwJN20ExJb1+M1AuFEK4DB1+7QJ0OwZZ0xjcWFj78zvaegye/Ze7gvRfSn3KlPC1In1rI5jRnwm4oWT+QIDAQAB",
   "description": "70+ private, offline tools for images, PDFs, JSON, text and web pages, plus an AI agent that can use them and your tabs.",
   "minimum_chrome_version": "120",
@@ -18,5 +18,9 @@
     "open-agent": { "suggested_key": { "default": "Alt+A" }, "description": "Open the Toolnest agent" },
     "open-workspace": { "description": "Open all Toolnest tools" }
   },
-  "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" }
+  "sandbox": { "pages": ["sandbox/sandbox.html"] },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval' blob:; worker-src blob:; connect-src 'none'"
+  }
 }

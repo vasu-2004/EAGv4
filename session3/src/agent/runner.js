@@ -1,14 +1,17 @@
 // The agent loop, without any interface. Every step is saved before the next one starts, so a task can continue
 // after the panel closes, the worker restarts or Chrome crashes. Everything it needs comes in through `deps`.
 import { RunLog } from './log.js';
-import { LIMIT, estimate, shapeOf, shorten, cutResults, cutPoint, readable, summaryPrompt, opening, notice, rebuild } from './compress.js';
-import { TASKS, PAUSE_AT, CHECK_START, nudges, repeats, worthChecking, finalCheck, saysChecked, taskText } from './progress.js';
+import { LIMIT, estimate, shapeOf, shorten, cutResults, cutPoint, readable, summaryPrompt, opening, notice, rebuild, fade, isPlaceholder } from './compress.js';
+import { TASKS, PAUSE_AT, CHECK_START, NO_LIST, nudges, repeats, worthChecking, finalCheck, saysChecked, taskText, mergeTasks, goesOn, planningFacts, listIsStale, listCheck } from './progress.js';
+import { PROGRAM, SLOW } from './program.js';
 
 export const MAX_RETRIES = 5, MAX_IMAGES = 8;
 const MAX_PARTS = 10; // parts of one reply; stops a model that repeats itself without end
 const CUT_OFF = '[Your reply was cut off by the length limit. Continue exactly where it stopped. Do not repeat anything or mention this.]';
-const LONG = new Set(['run_file_tool', 'download_files', 'capture_page_images', 'save_to_downloads']);
+const LIMIT_PROGRAM = 660000; // a program ends itself after 10 minutes
 const UNKNOWN = 'Outcome unknown: the agent was interrupted while doing this, so it may or may not have happened. It was not repeated. Check first (for example with read_page, list_page_elements, screenshot_page or list_tabs), and only do it again if it clearly did not happen.';
+/** What the agent hears about an action that was cut off. A program also says which of its calls had finished. */
+const unclear = c => c.finished?.length ? `${UNKNOWN}\nThe program had already finished these calls. Do not do them again; continue with what is left:\n${c.finished.slice(-150).join('\n')}` : UNKNOWN;
 const size = n => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 const newChat = () => ({ v: 1, status: 'idle', reason: '', items: [], itemSeq: 0, files: [], fileSeq: 0, provider: null, inbox: null, pending: null, run: null, runs: [], step: 0, tab: null, cautious: false, restarts: 0, note: '', at: Date.now() });
 
@@ -21,7 +24,7 @@ export const retryDelay = (attempt, e = {}) => e.retryAfter ? Math.min(60000, e.
 
 /**
  * deps: { store: {loadChat, saveChat, clearAll, putFile}, makeProvider(saved) → provider, executeTool(name, input, ctx), autoApprove() → bool,
- *   modelImage(file) → {media_type, data}, findTab(tab|null) → {id, url, title}|null, emit(event), version, toolNames, sleep?, limits?, compressAt?, tokenBudget?() → tokens per request or 0 }
+ *   modelImage(file) → {media_type, data}, findTab(tab|null) → {id, url, title}|null, emit(event), version, toolNames, sleep?, limits?, compressAt?, fadeAfter?, listFirst?, tokenBudget?() → tokens per request or 0 }
  */
 export class Runner {
   constructor(deps) { this.deps = deps; this.chat = newChat(); this.provider = null; this.abort = null; this.waiter = null; this.driving = null; }
@@ -69,7 +72,7 @@ export class Runner {
     const files = uploads.map(u => this.register(u, 'user', chat));
     this.add({ type: 'user', text, files }, chat);
     chat.run = new RunLog({ version: this.deps.version, model: '', request: text, sent: '', system: '', tools: this.deps.toolNames });
-    Object.assign(chat, { inbox: { text, files }, step: 0, summaryAfter: 0, cautious: false, restarts: 0, note: '', tasks: null, taskItem: 0, check: null, pausedFor: '', budgetFrom: 0, loopFrom: 0, loopTold: false, reminded: 0, tab: await this.deps.findTab(null).catch(() => null) });
+    Object.assign(chat, { inbox: { text, files }, step: 0, summaryAfter: 0, cautious: false, restarts: 0, note: '', prior: chat.tasks || chat.prior || null, tasks: null, planned: false, unplanned: 0, autoList: false, programTold: false, taskItem: 0, check: null, pausedFor: '', budgetFrom: 0, loopFrom: 0, loopTold: false, reminded: 0, tab: await this.deps.findTab(null).catch(() => null) });
     await this.save(chat); this.drive(); return true;
   }
   /** Approve or decline the action that is waiting. */
@@ -146,9 +149,9 @@ export class Runner {
         if (checking && (repeats(chat.items, chat.loopFrom) >= PAUSE_AT || await this.overBudget(chat))) { this.dropCheck(chat, 'Ended early'); break; } // the answer is there already
         if (repeats(chat.items, chat.loopFrom) >= PAUSE_AT) throw Object.assign(new Error(`The last ${PAUSE_AT} steps repeated earlier ones and brought nothing new, so the task is paused.`), { pause: 'loop' });
         if (await this.overBudget(chat)) {
-          throw Object.assign(new Error(`This request has used ${this.spent(chat).toLocaleString('en-US')} tokens, so the task is paused. Resume allows the same amount again. You can change the budget in settings (⚙).`), { pause: 'budget' });
+          throw Object.assign(new Error(`This request has used ${this.spent(chat).toLocaleString('en-US')} tokens (cached ones count as a tenth), so the task is paused. Resume allows the same amount again. You can change the budget in settings (⚙).`), { pause: 'budget' });
         }
-        await this.compress(chat, p, signal); if (chat !== this.chat) return;
+        this.fade(chat, p); await this.compress(chat, p, signal); if (chat !== this.chat) return;
         let res;
         try { res = await this.ask(chat, p, signal, !!chat.check); squeezed = false; }
         catch (e) {
@@ -166,8 +169,9 @@ export class Runner {
         if (parts >= MAX_PARTS) { this.add({ type: 'note', text: 'This reply is extremely long, so it was ended here.' }, chat); break; }
         if (parts) p.addUser(CUT_OFF);
         else if (res.stop !== 'pause' && !res.toolCalls.length) {
-          if (chat.check || !res.said || res.note || !shapeOf(p.kind) || !worthChecking(chat) || await this.overBudget(chat)) break; // the last reply is saved together with the end of the task
-          chat.check = { answer: res.said }; p.addUser(finalCheck(chat.tasks));
+          const stale = listIsStale(chat, chat.items.slice(0, chat.items.findLastIndex(i => i.type === 'user')));
+          if (chat.check || !res.said || res.note || !shapeOf(p.kind) || !(stale || worthChecking(chat)) || await this.overBudget(chat)) break; // the last reply is saved together with the end of the task
+          chat.check = { answer: res.said }; p.addUser(stale ? listCheck(chat.prior) : finalCheck(chat));
         }
         await this.save(chat); // the reply and the calls it asks for are saved together
       }
@@ -177,7 +181,7 @@ export class Runner {
         this.dropCheck(chat, e?.aborted ? 'Stopped by the user' : `Could not be done: ${text}`);
         this.add({ type: 'note', text: e?.aborted ? 'Stopped the final check. The answer above stands.' : `The final check could not be done (${text}). The answer above stands.` }, chat);
       } else if (e?.pause) { chat.pausedFor = e.pause; failed = text; outcome = text; }
-      else       if (e?.aborted) { outcome = 'Stopped by the user'; this.add({ type: 'note', text: 'Stopped.' }, chat); if (chat.inbox) this.forget(chat); }
+      else if (e?.aborted) { outcome = 'Stopped by the user'; this.add({ type: 'note', text: 'Stopped.' }, chat); if (chat.inbox) this.forget(chat); }
       else { failed = text; outcome = `Error: ${text}`; this.add({ type: 'error', text }, chat); }
     }
     this.finishRun(chat, outcome);
@@ -189,7 +193,8 @@ export class Runner {
     const p = this.provider, last = p?.messages?.at(-1); chat.check = 'done'; chat.run.check = why;
     if (last?.role === 'user' && shapeOf(p.kind)?.said(last).text.startsWith(CHECK_START)) p.messages.pop();
   }
-  spent(chat) { const t = chat.run.totals; return t.input + t.output; }
+  /** Tokens for the budget. Cached input is what the provider had already read: it costs about a tenth. */
+  spent(chat) { const t = chat.run.totals; return Math.round(t.input - t.cached * 0.9 + t.output); }
   async overBudget(chat) { const limit = await this.deps.tokenBudget?.() || 0; return limit > 0 && this.spent(chat) - (chat.budgetFrom || 0) >= limit; }
   retold(chat) { return `[This chat continues from an earlier session. What happened so far:]\n\n${transcript(chat.items)}${chat.tasks ? `\n\nYour task list:\n${taskText(chat.tasks)}` : ''}\n\n[Continue with the user’s last request.]`; }
   /** Hand the user's message to the model, with what is open and attached. */
@@ -203,10 +208,12 @@ export class Runner {
       if (failed.length) unseen = `The agent can’t see ${failed.join(', ')}. ${pics.length > MAX_IMAGES ? `It can look at ${MAX_IMAGES} images per message. ` : ''}Tools can still use ${failed.length === 1 ? 'it' : 'them'}.`;
     }
     if (unseen) this.add({ type: 'note', text: unseen }, chat);
-    const sent = [tab ? `[Active tab: "${tab.title}" — ${tab.url} (tab_id ${tab.id})]` : '[No web page is open]',
+    const last = chat.items.findLastIndex(i => i.type === 'user');
+    const facts = planningFacts(chat, chat.items.slice(0, last)) || (this.deps.listFirst ? `[From the app: if this needs a tool, call ${TASKS} first, together with that tool.]` : '');
+    const sent = [facts, tab ? `[Active tab: "${tab.title}" — ${tab.url} (tab_id ${tab.id})]` : '[No web page is open]',
       recs.length ? `[Files attached: ${recs.map(f => `${f.id} ${f.name} (${f.type || 'unknown'}, ${size(f.size)})`).join('; ')}]` : '',
       images.length ? `[Images shown to you, in order: ${images.map(i => i.id).join(', ')}]` : '', unseen ? `[${unseen}]` : ''].filter(Boolean).join('\n') + `\n\n${text}`;
-    const last = chat.items.findLastIndex(i => i.type === 'user'), before = retell ? transcript(chat.items.slice(0, last)) : '';
+    const before = retell ? transcript(chat.items.slice(0, last)) : '';
     chat.run.sent = before ? `[Earlier in this chat:]\n\n${before}\n\n[The user’s new message:]\n${sent}` : sent;
     p.addUser(chat.run.sent, images); chat.inbox = null; chat.note = ''; await this.save(chat);
   }
@@ -249,6 +256,16 @@ export class Runner {
 
   // ---- Context compression. It changes only the model's history; chat.items and the logs keep everything. ----
   rawSize(p, messages = p.messages) { return estimate(p.system) + estimate(p.tools || []) + estimate(messages); }
+  /** Shorten long texts that were used some rounds ago. The saved chat keeps them, and read_earlier_result reads them. */
+  fade(chat, p) {
+    const age = this.deps.fadeAfter; if (age === 0 || !shapeOf(p.kind) || !p.messages) return;
+    const steps = chat.items.filter(i => i.type === 'step'), byCall = new Map(steps.map((i, n) => [i.call, { step: n + 1, result: i.result }])), now = chat.items.findLast(i => i.type === 'user');
+    const { messages, count, saved } = fade(p.kind, p.messages, {
+      call: id => { const hit = id && byCall.get(id); return hit?.result == null ? null : hit; },
+      message: (t, role) => { const hit = chat.items.findLast(i => i !== now && i.text?.trim().length > 500 && i.type === (role === 'assistant' ? 'text' : 'user') && t.includes(i.text.trim())); return hit ? { id: hit.id, text: hit.text.trim() } : null; },
+    }, age);
+    if (count) { p.messages = messages; (chat.run.shortened ??= []).push({ call: chat.run.calls.length, count, saved }); }
+  }
   /** Make the history smaller when it is over the limit, or (`hard`) when the model refused it. → whether anything changed */
   async compress(chat, p, signal, hard = false) {
     if (p.refresh) return this.refresh(chat, p, hard);
@@ -274,7 +291,7 @@ export class Runner {
         if (chat !== this.chat) return false;
         if (summary) {
           const shape = shapeOf(p.kind); summarized = Math.max(0, ...part.flatMap(m => shape.results(m)).map(r => find(r.id)?.step || 0), chat.summarized || 0);
-          messages = rebuild(p.kind, messages, at, opening({ requests: chat.items.filter(i => i.type === 'user').map(i => i.text), files: chat.files, tab: chat.tab, tasks: chat.tasks, summary }));
+          messages = rebuild(p.kind, messages, at, opening({ requests: chat.items.filter(i => i.type === 'user').map(i => i.text), files: chat.files, tab: chat.tab, tasks: chat.tasks || chat.prior, summary }));
           shortened = shortened.filter(n => n > summarized);
         }
       }
@@ -315,7 +332,7 @@ ${transcript(chat.items, Math.max(1500, Math.round(room.window * 0.6)))}
     for (const call of chat.pending.calls) {
       if (call.result) continue;
       const item = chat.items.find(i => i.id === call.item);
-      if (call.phase === 'begun') { chat.cautious = true; this.settle(chat, call, item, { text: UNKNOWN, isError: true }, 'unknown', 0); await this.save(chat); continue; }
+      if (call.phase === 'begun') { chat.cautious = true; this.settle(chat, call, item, { text: unclear(call), isError: true }, 'unknown', 0); await this.save(chat); continue; }
       if (signal.aborted) { this.settle(chat, call, item, { text: 'Not run: the user pressed Stop.', isError: true }, 'stopped', 0); continue; }
       await this.runCall(chat, call, item, signal); await this.save(chat);
     }
@@ -323,7 +340,7 @@ ${transcript(chat.items, Math.max(1500, Math.round(room.window * 0.6)))}
   }
   async runCall(chat, call, item, signal) {
     const at = Date.now(); let declined = false, over = false, timer, expire, out;
-    const limit = this.deps.limits?.[call.name] ?? (LONG.has(call.name) ? 300000 : 60000);
+    const limit = this.deps.limits?.[call.name] ?? (call.name === PROGRAM ? LIMIT_PROGRAM : SLOW.has(call.name) ? 300000 : 60000);
     const late = new Promise((_, no) => { expire = () => { over = true; no(new Error(call.phase === 'begun' ? UNKNOWN.replace('the agent was interrupted while doing this', `this took longer than ${limit / 1000} seconds`) : `This took longer than ${limit / 1000} seconds, so it was given up. The page may be frozen or showing a dialog.`)); }; });
     late.catch(() => {});
     const clock = on => { clearTimeout(timer); if (on) timer = setTimeout(expire, limit); };
@@ -332,18 +349,24 @@ ${transcript(chat.items, Math.max(1500, Math.round(room.window * 0.6)))}
       files: new Map(chat.files.map(f => [f.id, f])), tab: chat.tab,
       autoApprove: await this.deps.autoApprove() && !chat.cautious, // after an unclear outcome, always ask
       setTab: tab => { chat.tab = tab; },
-      setTasks: tasks => {
-        current(); chat.tasks = tasks; const shown = chat.items.find(i => i.id === chat.taskItem);
-        if (shown) this.update(shown, { tasks }, chat); else chat.taskItem = this.add({ type: 'tasks', tasks }, chat).id;
-      },
-      earlier: n => { const s = chat.items.filter(i => i.type === 'step')[n - 1]; return s?.result == null ? null : { name: s.name, result: s.result }; },
+      setTasks: (list, plan) => { current(); return this.setTasks(chat, list, plan); },
+      earlier: n => { const s = chat.items.filter(i => i.type === 'step')[n - 1]; return s?.result == null ? null : { name: s.name, input: s.input, result: s.result }; },
+      message: id => chat.items.find(i => i.id === id && ['user', 'text'].includes(i.type)),
+      step: chat.items.filter(i => i.type === 'step').indexOf(item) + 1, signal,
+      ownTab: id => (chat.opened || []).includes(id), opened: id => { (chat.opened ??= []).push(id); },
+      /** Keeps what a program has done so far, in case it is cut off. */
+      record: async (line, progress) => { current(); if (line) (call.finished ??= []).push(line); this.update(item, { progress }, chat); await this.save(chat); },
+      askAgain: async text => { const first = item.ask; item.ask = null; const ok = await ctx.confirm(text); item.ask = first; declined = false; return ok; }, // the answer belongs to one call of a program, not to the program
       addFile: async (blob, name, note, origin = 'tool') => { current(); return ctx.keepFile({ ...await this.deps.store.putFile(blob, name), note }, origin); },
       keepFile: (stored, origin = 'tool') => { current(); const id = this.register(stored, origin, chat), f = chat.files.find(x => x.id === id); ctx.files.set(id, f); return f; },
-      confirm: async text => { clock(false); const ok = await this.approval(chat, item, text, signal); current(); declined = !ok; clock(true); return ok; },
+      confirm: async (text, more) => { clock(false); const ok = await this.approval(chat, item, text, signal, more); current(); declined = !ok; clock(true); return ok; },
       begin: async () => { current(); call.phase = 'begun'; await this.save(chat); }, // from here on it must not be repeated by itself
     };
     call.phase = 'started'; this.update(item, { state: 'running' }, chat); await this.save(chat);
+    const waits = call.name !== TASKS && this.needsList(chat);
     if (call.invalid) out = { text: call.invalid, isError: true };
+    else if (waits) out = { text: NO_LIST, isError: true };
+    else if (call.name !== 'read_earlier_result' && isPlaceholder(JSON.stringify(call.input ?? {}).replace(/\\n/g, ' '))) out = { text: 'Not run: the input contains a text that was truncated in your context, not the full text. Get the full text with read_earlier_result first, or use a tool that works on the page or file itself.', isError: true };
     else {
       clock(true);
       try { out = await Promise.race([this.deps.executeTool(call.name, call.input, ctx), late]); }
@@ -351,18 +374,34 @@ ${transcript(chat.items, Math.max(1500, Math.round(room.window * 0.6)))}
       over = true; clock(false);
       if (out.isError && call.phase === 'begun' && /^Error: Outcome unknown/.test(out.text)) chat.cautious = true;
     }
-    this.settle(chat, call, item, out, declined ? (signal.aborted ? 'stopped' : 'declined') : out.isError ? 'failed' : 'done', Date.now() - at);
+    this.settle(chat, call, item, out, waits && !call.invalid ? 'waiting for list' : declined ? (signal.aborted ? 'stopped' : 'declined') : out.stopped ? 'stopped' : out.isError ? 'failed' : 'done', Date.now() - at);
   }
   settle(chat, call, item, out, state, ms) {
     call.result = { text: out.text, isError: !!out.isError, images: out.images };
     const files = (out.files || []).map(f => f.id);
-    this.update(item, { state, result: out.text, files, perm: !!out.isError && /needs permission/i.test(out.text) }, chat);
+    this.update(item, { state, result: out.full ?? out.text, files, ...(out.partial ? { partial: out.partial } : {}), perm: !!out.isError && /needs permission/i.test(out.text) }, chat);
     chat.run.calls.at(-1)?.tools.push({ name: call.name, input: call.input, result: out.text, state, approval: item.ask?.answer ? 'approved by the user' : '', ms, images: out.images?.length || 0, files: (out.files || []).map(f => `${f.name} (${size(f.size)})`) });
   }
+  /** Save the model's list for this request: the old one changed, or a fresh one. → what to tell the model */
+  setTasks(chat, list, plan) {
+    const go = chat.planned || (plan ? plan !== 'new' : goesOn(list, chat.prior)), { tasks, text } = mergeTasks(list, chat.planned ? chat.tasks : go ? chat.prior || [] : []);
+    if (!chat.planned && !go) chat.workFrom = chat.items.findLast(i => i.type === 'user')?.id || 0;
+    Object.assign(chat, { tasks, planned: true, autoList: false }); const shown = chat.items.find(i => i.id === chat.taskItem);
+    if (shown) this.update(shown, { tasks }, chat); else chat.taskItem = this.add({ type: 'tasks', tasks }, chat).id;
+    return text;
+  }
+  /** No tool runs before there is a list. A model that ignores this twice gets a one-line list from the request. */
+  needsList(chat) {
+    if (!this.deps.listFirst || chat.planned || chat.pending?.calls.some(c => c.name === TASKS && !c.invalid && !c.result)) return false;
+    if (chat.unplannedAt !== chat.step) { chat.unplannedAt = chat.step; chat.unplanned = (chat.unplanned || 0) + 1; }
+    if (chat.unplanned <= 2) return true;
+    const text = chat.items.findLast(i => i.type === 'user')?.text.replace(/\s+/g, ' ').slice(0, 150) || 'The request';
+    this.setTasks(chat, [{ text, status: 'doing' }], chat.prior?.some(t => t.status === 'todo' || t.status === 'doing') ? 'extend' : 'new'); chat.autoList = true; return false;
+  }
   /** Ask the user. The question and the answer are saved, so either may outlive this worker. */
-  async approval(chat, item, text, signal) {
+  async approval(chat, item, text, signal, more) {
     if (item.ask?.text !== text || item.ask.answer == null) {
-      this.update(item, { state: 'waiting', ask: { text, answer: null } }, chat); this.setStatus('waiting', '', chat); await this.save(chat);
+      this.update(item, { state: 'waiting', ask: { text, ...more, answer: null } }, chat); this.setStatus('waiting', '', chat); await this.save(chat);
       while (item.ask.answer == null && !signal.aborted) await new Promise(r => { this.waiter = r; });
       this.waiter = null;
       if (item.ask.answer == null) item.ask.answer = false;
@@ -375,6 +414,9 @@ ${transcript(chat.items, Math.max(1500, Math.round(room.window * 0.6)))}
   // ---- Ending a request ----
   finishRun(chat, outcome) {
     const run = chat.run; if (!run) return;
+    if (chat.autoList && !outcome) { // the app wrote this list, so the app ticks it off
+      const tasks = chat.tasks = chat.tasks.map(t => t.status === 'doing' ? { ...t, status: 'done' } : t), shown = chat.items.find(i => i.id === chat.taskItem); if (shown) this.update(shown, { tasks }, chat);
+    }
     run.files = chat.items.slice(chat.items.findLastIndex(i => i.type === 'user')).flatMap(i => i.type === 'step' ? i.files || [] : []).map(id => chat.files.find(f => f.id === id)?.name).filter(Boolean);
     run.tasks = chat.tasks; run.end(outcome || 'Finished');
     this.remove(i => i.type === 'foot' && i.run === run.id, chat);
@@ -385,7 +427,7 @@ ${transcript(chat.items, Math.max(1500, Math.round(room.window * 0.6)))}
   closeRun(chat, outcome) {
     for (const i of chat.items) if (i.type === 'step' && i.result == null) {
       const begun = chat.pending?.calls.find(c => c.item === i.id)?.phase === 'begun';
-      this.update(i, { state: begun ? 'unknown' : 'stopped', result: begun ? UNKNOWN : 'Not run: the user ended the task.' }, chat);
+      this.update(i, { state: begun ? 'unknown' : 'stopped', result: begun ? unclear(chat.pending.calls.find(c => c.item === i.id)) : 'Not run: the user ended the task.' }, chat);
     }
     this.finishRun(chat, outcome); chat.run = null; chat.note = '';
     if (chat.pending || chat.inbox) this.forget(chat);

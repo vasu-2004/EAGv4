@@ -9,7 +9,8 @@ const common = { bundle: true, format: 'esm', target: 'chrome120', platform: 'br
 // Pages share code through split chunks; the service worker is bundled on its own.
 await esbuild.build({ ...common, entryPoints: ['src/app/app.js', 'src/popup/popup.js', 'src/sidepanel/panel.js', 'src/offscreen/offscreen.js'], splitting: true, chunkNames: 'chunks/[name]-[hash]' });
 await esbuild.build({ ...common, entryPoints: ['src/background.js'] });
-for (const dir of ['app', 'popup', 'sidepanel', 'offscreen']) await cp(`src/${dir}`, `${out}/${dir}`, { recursive: true, filter: f => !f.endsWith('.js') });
+await esbuild.build({ ...common, format: 'iife', entryPoints: ['src/sandbox/sandbox.js'] }); // a sandboxed page cannot load modules
+for (const dir of ['app', 'popup', 'sidepanel', 'offscreen', 'sandbox']) await cp(`src/${dir}`, `${out}/${dir}`, { recursive: true, filter: f => !f.endsWith('.js') });
 await mkdir(`${out}/shared`, { recursive: true });
 await copyFile('src/shared/base.css', `${out}/shared/base.css`);
 await cp('static', out, { recursive: true });

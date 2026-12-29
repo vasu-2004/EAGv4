@@ -2,7 +2,7 @@
 
 Toolnest is a Chrome extension (Manifest V3) with 76 everyday tools for images, PDFs, data, text and web pages. Every tool runs inside the extension, on your own computer, and nothing is uploaded. A built-in AI agent in the side panel can use those tools and your open tabs for you.
 
-**Contents:** [Set it up](#set-it-up) · [Where things are](#where-things-are) · [Tools](#tools) · [What the agent can do](#what-you-can-ask-the-agent-to-do) · [Examples](#examples-and-the-tools-the-agent-used) · [Logs and tokens](#save-a-log-of-any-request) · [The AI agent](#the-ai-agent) · [Durability](#durability) · [Long tasks](#long-tasks) · [Context compression](#long-chats-context-compression) · [Privacy](#privacy) · [Development](#development)
+**Contents:** [Set it up](#set-it-up) · [Where things are](#where-things-are) · [Tools](#tools) · [What the agent can do](#what-you-can-ask-the-agent-to-do) · [Examples](#examples-and-the-tools-the-agent-used) · [Logs and tokens](#save-a-log-of-any-request) · [The AI agent](#the-ai-agent) · [Pages as Markdown](#save-pages-as-markdown) · [Programs](#programs-for-repetitive-work) · [Durability](#durability) · [Long tasks](#long-tasks) · [Context compression](#long-chats-context-compression) · [Privacy](#privacy) · [Development](#development)
 
 ## Set it up
 
@@ -204,12 +204,14 @@ Compress PDF works by turning pages into images, so its text can no longer be se
 
 ## What you can ask the agent to do
 
-The agent has 23 tools of its own. Two of them, `run_text_tool` and `run_file_tool`, let it run the everyday tools above.
+The agent has 25 tools of its own. Two of them, `run_text_tool` and `run_file_tool`, let it run the everyday tools above.
 
 | You want to | Agent tools |
 |---|---|
-| Keep a task list for a bigger request | `update_tasks` |
-| Look at an earlier result again in a long chat | `read_earlier_result` |
+| Keep a task list for each request | `update_tasks` |
+| Save the full content of a page as Markdown | `save_page_as_markdown` |
+| Do the same steps on many pages, files or items | `run_program` |
+| Look at an earlier text again in a long chat | `read_earlier_result` |
 | Find and run an everyday tool | `find_tools`, `run_text_tool`, `run_file_tool` |
 | Read a page or compare tabs | `read_page`, `find_in_page`, `page_links`, `page_metadata`, `screenshot_page`, `list_tabs`, `switch_tab`, `open_tab` |
 | Act on a page | `list_page_elements`, `page_action`, `scroll_page`, `highlight_in_page` |
@@ -222,6 +224,7 @@ They are defined in [src/agent/tools.js](src/agent/tools.js). Each has a name, a
 More things to try:
 
 - **Study pack:** "Download every PDF linked on this page, merge them, add page numbers and save it to my Downloads."
+- **Save an online manual:** "Save the full content of each chapter of this tutorial as its own .md file."
 - **Images with captions:** "Capture all the images on this page with their captions and save the ZIP to my Downloads."
 - **Clean up data:** "Extract all the email addresses on this page, remove duplicates, sort them and save them as a CSV."
 - **Photos for the web:** attach photos and ask "Remove the metadata, resize to 1600 px wide and compress each one under 200 KB as WebP."
@@ -280,15 +283,35 @@ To use other models, create `bridge/models.local.json` (start from `bridge/model
 
 The setup registers the helper with Google Chrome for your user account only, and only Toolnest can start it. To undo it, run `python bridge/install.py --remove`. `.env` and `models.local.json` are ignored by Git.
 
-What the agent can do: search and run any text or file tool, read pages, find text in a page, list links, check page metadata, take screenshots, number the buttons and fields on a page and then click, type or choose options, scroll, highlight text, open and switch tabs, download files from a site (including a series, such as one PDF per day), look at images you attach, and save results to your Downloads folder.
+What the agent can do: search and run any text or file tool, read pages, save whole pages as Markdown, write short programs for repetitive work, find text in a page, list links, check page metadata, take screenshots, number the buttons and fields on a page and then click, type or choose options, scroll, highlight text, open and switch tabs, download files from a site (including a series, such as one PDF per day), look at images you attach, and save results to your Downloads folder.
 
 Attach files with 📎, by dropping them on the panel, or by pasting an image with Ctrl+V. Claude and Gemini can see attached images. An Ollama model must support images. Chrome built-in AI can't see them, but tools can still edit them.
 
 Safety:
-- Clicking, typing and opening tabs each need your approval, and so does each batch of downloads. You can turn approval off in settings.
+- Clicking, typing and opening tabs each need your approval, and so does each batch of downloads. A program is approved once, with its code, websites and limits. You can turn approval off in settings.
 - The agent is told that content from web pages and files is untrusted and must never be followed as instructions.
 - The agent is told never to enter passwords or payment details, and not to submit, buy or post anything unless you asked for that exact action.
 - At first the agent can read only the tab you opened Toolnest on. To let it read other tabs, choose **Allow on all sites** in Settings, or in the agent when it asks.
+
+### Save pages as Markdown
+
+`save_page_as_markdown` turns a whole page into a `.md` file. It is plain code: the text goes from the page into the file and never through the model, so nothing is shortened or reworded, and a long page costs no more tokens than a short one.
+
+- **Kept:** headings, bold, italic, links with full addresses, lists, quotes, code blocks, tables, images with captions, footnotes and formulas (as TeX where the page provides it). Tables with merged cells are written as HTML inside the file.
+- **Left out:** menus, hidden parts, colours, fonts and page layout. Images stay as links to the website.
+- **Checked by code:** the result says what percentage of the page's visible text is in the file, and what is missing.
+
+Text that a page draws as a picture can't be converted, and content that appears only after a click or endless scrolling is saved only if it has loaded.
+
+### Programs for repetitive work
+
+When the same steps are needed for many items, the agent does one by hand and then writes a short JavaScript program for the rest. The program calls the agent's own tools in a loop, so 16 pages take one or two model calls instead of dozens. Code notices the chance, for example when addresses on a page differ only by a number or when the same steps were done twice, and tells the agent.
+
+- You approve each program once. The card shows what it does, its code, the websites it may use, and the most pages and downloads. Code enforces these limits, also when a site redirects.
+- It runs in a sandbox without internet or browser access. All it can do is call the agent's tools. Each click or text it types still needs its own approval.
+- It ends after 10 minutes, when it hangs, or when you press **Stop**. If Chrome stops in the middle, it is not run again by itself: the agent gets the list of what was already done.
+
+![A program waiting for approval](artifacts/screenshots/17-agent-program.png)
 
 ## Durability
 
@@ -314,11 +337,11 @@ Things to know:
 
 ## Long tasks
 
-Three things keep the agent on track when a request is big. Small requests don't notice them.
+Three things keep the agent on track.
 
-- **Task list.** For a request with several parts, the agent writes a short list first and ticks it off as it works. You see it as a live checklist that stays in view. The list is saved with the chat, and code adds it again after a restart or a summary, so the agent can't forget a part.
-- **Check before finishing.** If there was a task list, or at least 5 tool calls, the agent compares its work with your request once more before it stops. If a part is missing, it does it. This costs one extra model call. The same model does the check, so it finds forgotten parts better than wrong facts.
-- **Safety stops.** If 6 steps in a row repeat earlier ones and bring nothing new, the agent is told to try another way. After 12, the task pauses. It also pauses when one request has used 1 million tokens. **Resume** carries on, with the same number of tokens again. You can change or turn off the token budget in the agent's settings (⚙).
+- **Task list.** For every message that needs work, the agent writes a short list before it uses any other tool, and ticks it off as it works. When you answer a question of the agent or ask for more, the list goes on: finished tasks stay ticked, open ones are changed and new ones are added. Another task starts a fresh list, and a message such as "thanks" gets none. For each new message, code tells the agent what is done, what failed and what it last asked you. The list is saved with the chat, so the agent can't lose a part.
+- **Check before finishing.** If there were at least 2 tasks or 5 tool calls, the agent compares its work with everything you asked for in this chat before it stops. It also sees which results showed only a part, so that "not in the first 150 links" is not taken as "does not exist". If something is missing, it does it. This costs one extra model call. The same model does the check, so it finds forgotten parts better than wrong facts.
+- **Safety stops.** If 6 steps in a row repeat earlier ones and bring nothing new, the agent is told to try another way. After 12, the task pauses. It also pauses when one request has used 1 million tokens. Cached tokens cost about a tenth, so they count as a tenth here. **Resume** carries on, with the same number of tokens again. You can change or turn off the token budget in the agent's settings (⚙).
 
 ![The agent working through a task list](artifacts/screenshots/16-agent-tasks.png)
 
@@ -326,13 +349,17 @@ Chrome built-in AI skips the final check, and the token budget doesn't work with
 
 ## Long chats: context compression
 
-The model gets the whole conversation again on every step, so long tasks would get slower, cost more and in the end not fit. When a request would be over about 50,000 tokens (or 70% of the limit of a smaller model), the agent compresses it first:
+The model gets the whole conversation again on every step, so long tasks would get slower, cost more and in the end not fit. Two things keep it small.
 
-1. **Shortens old results.** Long tool results older than the last 3 rounds become a short note with their step number and first lines. This needs no model call.
+**Long texts are truncated after they were used.** A text of more than 2,000 characters stays whole for the next 4 rounds. After that, only its first words are sent, with a note on how to get it back. This applies to tool results, to long texts the agent wrote into a tool, and to long messages. The agent can't copy a truncated text into a file by mistake, because code refuses such a call.
+
+**Long chats are compressed.** When a request would still be over about 50,000 tokens (or 70% of the limit of a smaller model), the agent compresses it first:
+
+1. **Shortens old results.** Long tool results older than the last 3 rounds become a short note with their step number and first words. This needs no model call.
 2. **Summarizes, if that is not enough.** The same model writes notes about the older part, and the newest part stays word for word. Your own requests, the file list and the task's tab are added by code, so the notes cannot lose them.
 3. **Tells the agent.** It gets a message saying what was compressed and that nothing was undone. The timeline shows a line with the tokens before and after.
 
-Only what is sent to the model gets smaller. The chat on your disk keeps every result in full. (**Save log** cuts each result at 30,000 characters.) When the agent needs an exact earlier result, it calls `read_earlier_result`, which reads it from that saved chat without opening the page again. The exception is screenshots the agent took: once an old one is dropped, it has to take a new one.
+Only what is sent to the model gets smaller. The chat on your disk keeps every result in full. (**Save log** cuts each result at 30,000 characters.) When the agent needs an exact earlier text, it calls `read_earlier_result`, which reads it from that saved chat without opening the page again. The exception is screenshots the agent took: once an old one is dropped, it has to take a new one.
 
 Token counts are estimates, corrected with what the model reports. For Ollama, the limit is the context size it loaded the model with; if that is small (4,096 is common), raise it with `OLLAMA_CONTEXT_LENGTH`, because the agent's instructions and tools alone need a few thousand tokens. Chrome built-in AI has little room, so it starts again from a short retelling of the chat.
 
@@ -353,7 +380,7 @@ Permissions:
 | `activeTab`, `scripting` | Read the tab you open Toolnest on, only when you use a page tool or the agent |
 | `tabs` | Show the agent the titles and URLs of your tabs |
 | `storage` | Keep settings, favorites and your API key |
-| `offscreen` | Run the PDF, image and text tools for the agent while the panel is closed |
+| `offscreen` | Run the PDF, image and text tools and the agent's programs while the panel is closed |
 | `alarms` | Continue a running task if Chrome stops the background worker |
 | `notifications` | Tell you when the agent needs approval or has finished while the panel is closed |
 | `contextMenus`, `sidePanel` | Right-click actions and the agent panel |
@@ -368,11 +395,12 @@ npm run build     # bundle src/ → dist/ with esbuild
 npm test          # unit tests (node --test)
 python -m unittest discover -s test -p "*_test.py"   # helper tests; needs bridge/requirements.txt
 npm run e2e       # build, then load dist/ in Chromium with Playwright and drive every page
+node test/markdown.mjs  # page to Markdown tests in Chromium
 node test/durable.mjs   # crash, reload and closed-panel tests in Chromium (after a build)
 ```
 
 The browser tests need Playwright. They run the agent against mocked models, so they need no API key. They write screenshots to `artifacts/screenshots/`.
 
-Layout: `src/core` holds the image and PDF engines, `src/tools` holds tool definitions and the registry, `src/agent` holds the agent's loop, tools, model providers and saved state, `src/offscreen` is the hidden page that runs tools for it, and `src/app`, `src/popup` and `src/sidepanel` hold the three pages. `src/background.js` is the service worker. `bridge` holds the optional local helper. To add a tool, add an object to the list in `src/tools/text.js` or `src/tools/files.js`. It then appears in search, its category and the agent's `find_tools` automatically.
+Layout: `src/core` holds the image and PDF engines, `src/tools` holds tool definitions and the registry, `src/agent` holds the agent's loop, tools, model providers and saved state, `src/offscreen` is the hidden page that runs tools for it, `src/sandbox` runs the agent's programs, and `src/app`, `src/popup` and `src/sidepanel` hold the three pages. `src/background.js` is the service worker. `bridge` holds the optional local helper. To add a tool, add an object to the list in `src/tools/text.js` or `src/tools/files.js`. It then appears in search, its category and the agent's `find_tools` automatically.
 
 Libraries used: pdf-lib, pdf.js, jsQR, qrcode, js-yaml, marked, heic2any and @anthropic-ai/sdk.

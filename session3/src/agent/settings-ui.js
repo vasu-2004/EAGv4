@@ -43,6 +43,6 @@ export async function renderAiSettings(root, onSaved) {
     await setSettings({ ai: next }); keyIn.value = ''; toast('AI settings saved'); onSaved?.(next);
   } }, 'Save');
   root.append(el('div', { class: 'stack' }, field('Model provider', provider), panes,
-    field('Pause a request after', budget, 'A safety stop for very long tasks. You can resume it. Most requests use under 100,000 tokens.'),
+    field('Pause a request after', budget, 'A safety stop for very long tasks. You can resume it. Most requests use under 100,000 tokens. Cached tokens cost about a tenth, so they count as a tenth.'),
     el('label', { class: 'field check' }, auto, el('span', {}, 'Let the agent click, type, open tabs and download files without asking each time')), el('div', { class: 'row' }, save)));
 }

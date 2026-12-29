@@ -13,4 +13,9 @@ export async function offscreen(op, args = {}) {
   if (r.error) throw new Error(r.error);
   return r.value;
 }
+/** A fresh sandbox for one program, inside the offscreen page. Closing it ends the program. */
+export async function startSandbox() {
+  await ensure(); const port = chrome.runtime.connect({ name: 'program' });
+  return { send: m => port.postMessage(m), close: () => port.disconnect(), onMessage: (fn, closed) => { port.onMessage.addListener(fn); port.onDisconnect.addListener(() => { void chrome.runtime.lastError; closed(); }); } };
+}
 export async function closeOffscreen() { if (await exists()) await chrome.offscreen.closeDocument().catch(() => {}); }

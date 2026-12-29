@@ -1,16 +1,27 @@
 // Functions injected into web pages with chrome.scripting.executeScript.
 // Each must be fully self-contained: no references to anything outside its own body.
 
-export function pageSnapshot(maxChars = 30000) {
+/** `start`: a character position, or `heading`: words of a heading to start from. */
+export function pageSnapshot(maxChars = 30000, start = 0, heading = '') {
   const pick = () => document.querySelector('article, main, [role=main]') || document.body;
   const root = pick();
   const text = (root?.innerText || '').replace(/\n{3,}/g, '\n\n').trim();
   const meta = n => document.querySelector(`meta[name="${n}"], meta[property="${n}"]`)?.content || '';
+  const all = [...document.querySelectorAll('h1, h2, h3')], flat = t => t.replace(/\s+/g, ' ').trim().toLowerCase();
+  if (heading) {
+    const want = flat(heading), heads = [...root.querySelectorAll('h1, h2, h3, h4, h5, h6, [role=heading]')].map(h => h.innerText.trim()).filter(Boolean);
+    const at = heads.findIndex(h => flat(h) === want), hit = heads[at < 0 ? heads.findIndex(h => flat(h).includes(want)) : at];
+    if (!hit) return { error: `No heading with “${heading}”.`, headings: heads.slice(0, 80).map(h => h.slice(0, 140)) };
+    const nth = heads.slice(0, heads.indexOf(hit)).filter(h => h.includes(hit)).length; // the same words may stand in an earlier heading
+    const line = hit.split('\n')[0], spots = []; for (let i = text.indexOf(line); i >= 0; i = text.indexOf(line, i + line.length)) if ((!i || text[i - 1] === '\n') && /^\s*(\n|$)/.test(text.slice(i + line.length, i + line.length + 3))) spots.push(i);
+    start = spots[Math.min(nth, spots.length - 1)] ?? Math.max(0, text.indexOf(line));
+  }
+  if (start > 0) { const part = text.slice(start, start + maxChars); return { title: document.title, url: location.href, start, text: part, truncated: start + part.length < text.length, totalChars: text.length }; }
   return {
     title: document.title, url: location.href, lang: document.documentElement.lang || '',
     description: meta('description') || meta('og:description'),
     selection: String(getSelection() || '').trim().slice(0, 8000),
-    headings: [...document.querySelectorAll('h1, h2, h3')].slice(0, 40).map(h => `${h.tagName}: ${h.innerText.trim().slice(0, 140)}`),
+    headings: all.slice(0, 40).map(h => `${h.tagName}: ${h.innerText.trim().slice(0, 140)}`), ...(all.length > 40 ? { more_headings: all.length - 40 } : {}),
     text: text.slice(0, maxChars), truncated: text.length > maxChars, totalChars: text.length,
   };
 }
@@ -106,7 +117,8 @@ export function findInPage(query, max = 20) {
 }
 
 // Number every visible interactive element so the agent can refer to it by id.
-export function listInteractive(limit = 150) {
+/** Every element gets a number; `filter` (words in its label or address) and `offset` choose which ones are returned. */
+export function listInteractive(limit = 150, filter = '', offset = 0) {
   const sel = 'a[href], button, input:not([type=hidden]), textarea, select, [role=button], [role=link], [role=tab], [role=menuitem], [contenteditable=true], summary';
   const out = []; let n = 0;
   document.querySelectorAll('[data-toolnest-id]').forEach(e => e.removeAttribute('data-toolnest-id'));
@@ -116,10 +128,11 @@ export function listInteractive(limit = 150) {
     if (hidden && !(e.matches('a, button, [role=menuitem]') && /download|export|save as/i.test(e.textContent))) continue; // download links in closed menus are still useful
     const id = ++n; e.setAttribute('data-toolnest-id', id);
     const label = (e.innerText || e.value || e.placeholder || e.getAttribute('aria-label') || e.title || e.name || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    const want = filter.toLowerCase(), more = want && !label.toLowerCase().includes(want) ? [e.getAttribute('aria-label'), e.title, e.id, e.getAttribute('href'), e.getAttribute('rel')].filter(Boolean).join(' ').toLowerCase() : '';
+    if (want && !label.toLowerCase().includes(want) && !more.includes(want)) continue;
     out.push({ id, tag: e.tagName.toLowerCase(), type: e.type || e.getAttribute('role') || '', label, ...(label ? {} : { icon: (e.querySelector('[class*=icon], svg, img, i')?.getAttribute('class') || e.id || '').slice(0, 60) }), ...(hidden ? { inClosedMenu: true } : { inView: r.top < innerHeight && r.bottom > 0 }) });
-    if (out.length >= limit) break;
   }
-  return out;
+  return { total: n, matching: out.length, elements: out.slice(offset, offset + limit) };
 }
 
 export function elementLabel(id) {
@@ -265,6 +278,11 @@ export async function fetchInPage(url, maxBytes, credentials = 'include') {
     const cd = res.headers.get('content-disposition') || '', star = cd.match(/filename\*=UTF-8''([^;]+)/i)?.[1], plain = cd.match(/filename="?([^";]+)/i)?.[1];
     let name = star || plain || new URL(url).pathname.split('/').pop() || 'download'; try { name = decodeURIComponent(name); } catch { /* keep as is */ }
     const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
-    return { name, type: res.headers.get('content-type') || '', data };
+    return { name, type: res.headers.get('content-type') || '', data, from: res.url };
   } catch (e) { return { error: `could not be fetched (${e.message})` }; }
 }
+
+/** The HTTP status the page was sent with, e.g. 404. 0 if unknown. */
+export function pageStatus() { return performance.getEntriesByType('navigation')[0]?.responseStatus || 0; }
+/** How much there is on the page, to see whether it is still filling up. */
+export function pageSize() { return (document.body?.innerText || '').length + document.images.length; }
